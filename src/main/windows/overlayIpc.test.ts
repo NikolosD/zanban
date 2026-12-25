@@ -116,6 +116,52 @@ describe('overlay window IPC', () => {
     expect(state).toEqual({ x: 300, y: 200, width: 640, height: 380 })
   })
 
+  it('holds the right edge through streaming, expansion and hiding, then restores the original window', () => {
+    const { state, raw, listeners } = setup()
+    const original = { ...state }
+    call(IPC.overlay.setSidePanel, true)
+    expect(state).toEqual({ x: 1344, y: 12, width: 576, height: 1004 })
+    call(IPC.overlay.dragStart)
+    call(IPC.overlay.setContentHeight, 200)
+    expect(raw.setContentSize).not.toHaveBeenCalled()
+    expect(mocks.startOverlayDrag).not.toHaveBeenCalled()
+    call(IPC.overlay.setExpanded, true)
+    listeners.get('hide')!()
+    listeners.get('show')!()
+    expect(state.x).toBe(1344)
+    call(IPC.overlay.setSidePanel, false)
+    expect(state).toEqual(original)
+  })
+
+  it('starts a docked drag under the grip and ignores a stale restore request', () => {
+    const { state, raw } = setup()
+    call(IPC.overlay.setSidePanel, true)
+    const docked = { ...state }
+    call(IPC.overlay.dragStart, { x: Infinity, y: 18 })
+    expect(mocks.startOverlayDrag).not.toHaveBeenCalled()
+    const offset = { x: 110, y: 18 }
+    call(IPC.overlay.dragStart, offset)
+    call(IPC.overlay.setSidePanel, false)
+    expect(state).toEqual(docked)
+    expect(mocks.startOverlayDrag).toHaveBeenCalledWith(raw, onDragStop, offset)
+    call(IPC.overlay.setContentHeight, 360)
+    expect(raw.setContentSize).toHaveBeenCalledWith(576, 360, false)
+  })
+
+  it('can dock while reading expanded code on a secondary screen', () => {
+    const { state } = setup()
+    mocks.getDisplayMatching.mockReturnValue({
+      workArea: { x: -1280, y: 0, width: 1280, height: 720 }
+    })
+    state.x = -1100
+    call(IPC.overlay.setExpanded, true)
+    call(IPC.overlay.setSidePanel, true)
+    expect(state.x).toBe(-440)
+    call(IPC.overlay.setSidePanel, false)
+    call(IPC.overlay.setExpanded, false)
+    expect(state).toEqual({ x: -1100, y: 200, width: 640, height: 380 })
+  })
+
   it('does nothing on hide when not expanded', () => {
     const { raw, listeners } = setup()
 

@@ -3,6 +3,7 @@ import {
   currentQuestion,
   endsWithQuestionMark,
   findQuestion,
+  interviewQuestions,
   lastQuestion,
   lastSystemFinal,
   questionKey,
@@ -231,6 +232,39 @@ const RUSSIAN_SMALL_TALK = [
   'Вы меня понимаете?'
 ]
 
+describe('interviewQuestions', () => {
+  it('recognises spoken coding tasks without a question mark and skips incomplete openers', () => {
+    for (const task of [
+      'Напишите на Go функцию Unique для удаления дубликатов.',
+      'Реализуй, пожалуйста, алгоритм поиска',
+      'Пожалуйста, составьте SQL-запрос.',
+      'Please implement a function to remove duplicates.'
+    ]) {
+      expect(interviewQuestions(task, false)).toEqual([task])
+    }
+    expect(interviewQuestions('Напишите мне в чат.', true)).toEqual([])
+    expect(interviewQuestions('Can you see it? Why Go?', true)).toEqual(['Why Go?'])
+    expect(interviewQuestions('Расскажите, пожалуйста.', true)).toEqual([])
+    expect(interviewQuestions('Расскажите, пожалуйста. Как вы измеряли результат?', true)).toEqual([
+      'Как вы измеряли результат?'
+    ])
+  })
+
+  it('handles short technical requests, pauses and ASR punctuation without answering check-ins', () => {
+    expect(
+      interviewQuestions('Меня хорошо слышно? Что такое гарутина. Как остановить горутину?', false)
+    ).toEqual(['Что такое горутина.', 'Как остановить горутину?'])
+    expect(interviewQuestions('Расскажите, пожалуйста, про последний проект.', false)).toEqual([
+      'Расскажите, пожалуйста, про последний проект.'
+    ])
+    expect(interviewQuestions('Когда его нужно закрывать.', true)).toEqual([
+      'Когда его нужно закрывать?'
+    ])
+    expect(interviewQuestions('Когда нужно ускориться, мы добавляем кеш.', true)).toEqual([])
+    expect(interviewQuestions('А почему?', false)).toEqual([])
+    expect(interviewQuestions('А почему?', true)).toEqual(['А почему?'])
+  })
+})
 describe('findQuestion', () => {
   it.each([...ENGLISH_QUESTIONS, ...RUSSIAN_QUESTIONS])('detects "%s"', (text) => {
     expect(findQuestion(text)).not.toBeNull()

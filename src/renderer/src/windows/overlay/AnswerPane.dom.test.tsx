@@ -150,7 +150,7 @@ describe('SkippedQuestion', () => {
   it('shows the missed question and answers it on click', () => {
     const onAnswer = vi.fn()
     render(<SkippedQuestion question={QUESTION} onAnswer={onAnswer} />)
-    expect(screen.getByText(`Missed: ${QUESTION}`)).toBeTruthy()
+    expect(screen.getByText(`Queued: ${QUESTION}`)).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button'))
     expect(onAnswer).toHaveBeenCalledWith(QUESTION)

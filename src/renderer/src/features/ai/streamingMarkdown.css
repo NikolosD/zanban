@@ -116,6 +116,10 @@
   overflow-wrap: anywhere;
   overflow-x: hidden;
 }
+[data-side-panel] .zb-codeblock[data-large='false'] code.zb-code {
+  font-size: 14px;
+  tab-size: 4;
+}
 .zb-codeblock[data-large='true'] code.zb-code {
   font-size: 15px;
 }

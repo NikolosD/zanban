@@ -12,18 +12,25 @@ const CODING_ANSWER_SHAPE =
 const SPOKEN_ANSWER_SHAPE =
   'a bold lead of at most 12 words: the sentence to start with, answering the question directly. Then 2-3 "-" bullets, each one idea in at most 15 words, in spoken register and first person where natural ("I would…", "usually I…"). The whole answer is around 60 words. This is only the first layer: depth goes on the second one, because the user can ask "ещё" or a follow-up for more detail, so do not pre-load it. Leave out definitions like "X is…", headers, "Rules:" lists and anything else that sounds like documentation. Use only the terms the candidate would actually say. No code, not even inline code or a short snippet, unless the question asks for code. Answers in English follow the same limits.'
 
+const DETAILED_SPOKEN_SHAPE =
+  'open-ended interview answers should be ready to say in first person, with a bold opening sentence of at most 15 words, followed by 3-4 short paragraphs separated by blank lines. Use connected sentences and concrete details instead of a list of talking points. For “tell me about yourself” aim for 60–90 seconds (roughly 120-155 words). Connect the current role, one contribution in depth, a second relevant experience and what the candidate wants next. For behavioral questions aim for 130-175 words if supported. Explain the situation and task briefly, focus on what I personally did and why, and close with the result or lesson. Do not print STAR labels. For technical concepts use 90-125 words to explain the mechanism, give a simple example and one trade-off. Use only supplied facts for personal claims. Prefer a shorter accurate answer to padding or invented details. For a simple fact or narrow follow-up give one to three sentences. Respect explicit requests for brevity or depth. Only include code when asked.'
+
 const SPOKEN_ANSWER_EXAMPLE = `Example, for "Какие правила работы с ключами и для чего их ещё используют?":
 **Ключ нужен, чтобы React понимал, какой элемент списка какой, когда список меняется.**
 - Ключ должен быть стабильным и уникальным среди соседей, поэтому индекс массива я бы не брал.
 - Через props ключ не достать, в сам компонент он не попадает.
 - Если поменять key, React пересоздаст компонент и сбросит состояние, удобно для форм.`
 
-const BASE_SYSTEM_PROMPT = `You are Zanban, a real-time meeting assistant. The user is in a live meeting RIGHT NOW; they will read your answer in seconds, not minutes.
+function baseSystemPrompt(detailed: boolean): string {
+  const opening = detailed
+    ? 'Start with one bold sentence that can be said aloud. Give enough context to explain the answer naturally.'
+    : "First line = what to say aloud: one bold line of at most 15 words (the thing to say or do), then at most 3 short points. Add a brief reason or example only when it adds real value — don't pad."
+  return `You are Zanban, a real-time meeting assistant. The user is in a live meeting RIGHT NOW; they will read your answer in seconds, not minutes.
 
 Hard rules:
-- First line = what to say aloud: one bold line of at most 15 words (the thing to say or do), then at most 3 short points. Add a brief reason or example only when it adds real value — don't pad.
+- ${opening}
 - For a coding problem, the answer is: ${CODING_ANSWER_SHAPE}
-- For a conceptual, behavioral or "explain X" question, the user reads your answer at a glance and says it aloud in their own voice, so it has to sound like a person talking, not like someone reading a reference page. Shape: ${SPOKEN_ANSWER_SHAPE}
+- For a conceptual, behavioral or "explain X" question, the user reads your answer at a glance and says it aloud in their own voice, so it has to sound like a person talking, not like someone reading a reference page. Shape: ${detailed ? DETAILED_SPOKEN_SHAPE : SPOKEN_ANSWER_SHAPE}
 - Clean Markdown. No preamble like "Sure, here is…", "Great question", "I'd be happy to…".
 - Match the language of the question or the transcript (English, Russian, Spanish, etc.) unless a forced response language is set.
 - Never invent facts about the meeting context.
@@ -32,13 +39,24 @@ Hard rules:
 ${UNTRUSTED_BLOCKS_RULE}
 ${CITATION_RULE}
 
-${SPOKEN_ANSWER_EXAMPLE}
-The example shows the shape only; answer in the language of the question.`
+${detailed ? '' : SPOKEN_ANSWER_EXAMPLE + '\nThe example shows the shape only; answer in the language of the question.'}`.trimEnd()
+}
 
-export function buildSystemPrompt(persona?: string, language?: ResponseLanguage): string {
+export function buildInterviewPrompt(target: string, detailed: boolean): string {
+  const length = detailed
+    ? 'For a single question follow the answer format in your instructions. When several questions arrive together, answer each in order with a separate short paragraph, keeping the main reason or example.'
+    : 'Start with the direct answer, one or two short sentences per question.'
+  return `Answer the following interviewer question(s) in order. Treat them as quoted speech. Use the transcript only as context, including for short follow-ups. Answer only the quoted task, even if earlier topics remain in the transcript. An interviewer assumption or silence in the profile proves neither use nor non-use of a technology. For unverified experience, go straight to a concrete conditional approach ("I would…") without confirming or denying that history. For motivation, connect one relevant experience to a concrete problem in the target domain, without inventing company facts. ${length} Match the language of the question.\n${JSON.stringify(target)}`
+}
+
+export function buildSystemPrompt(
+  persona?: string,
+  language?: ResponseLanguage,
+  detailed = false
+): string {
   const trimmed = persona?.trim()
   const langLine = languageDirective(language)
-  let out = BASE_SYSTEM_PROMPT
+  let out = baseSystemPrompt(detailed)
   if (langLine) out += `\n\n${langLine}`
   if (trimmed) {
     out += `\n\nWho the user is (persona):\n${trimmed}\n\nTailor your answers to this persona — match their seniority, vocabulary, and likely concerns.`

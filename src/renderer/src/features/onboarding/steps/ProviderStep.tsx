@@ -18,6 +18,7 @@ interface ProviderOption {
 // APIs by familiarity, with the local option last.
 const OPTIONS: ProviderOption[] = [
   { id: 'vercel-gateway', badge: 'recommended' },
+  { id: 'codex', badge: 'no_key' },
   { id: 'anthropic' },
   { id: 'openai' },
   { id: 'google-gemini' },

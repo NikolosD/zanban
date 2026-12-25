@@ -12,6 +12,35 @@
     "unknown_error": "unknown error"
   },
   "overlay": {
+    "keys": {
+      "title": "Keyboard shortcuts",
+      "code": "Expand code",
+      "restore": "Collapse code",
+      "answer": "Answer",
+      "record": "Recording",
+      "window": "Overlay",
+      "screen": "Answer screenshot",
+      "ask": "Type"
+    },
+    "side": {
+      "label": "Side by side",
+      "dock": "Dock on the right",
+      "restore": "Restore floating window",
+      "scroll": "Scroll",
+      "answers": "Answers"
+    },
+    "reading": {
+      "pin": "Pin",
+      "pinned": "Pinned",
+      "pin_hint": "Keep this answer on screen",
+      "follow": "Unpin and follow the latest answer",
+      "previous": "Previous answer",
+      "next": "Next",
+      "peek": "Answers",
+      "hide": "Hide",
+      "waiting": "Waiting for the current answer"
+    },
+    "quick": { "expand": "More detail", "english": "English", "close": "Close card" },
     "streaming": "streaming…",
     "answer_truncated": "answer cut off — hit the length limit.",
     "model_replaced": "{{from}} is no longer available — {{to}} answered instead. Pick another model in Settings → AI.",
@@ -51,7 +80,7 @@
     "on": "on",
     "off": "off",
     "question": "Q: {{question}}",
-    "skipped_question": "Missed: {{question}}",
+    "skipped_question": "Queued: {{question}}",
     "skipped_answer": "answer",
     "rolling": {
       "listening": "listening…",
@@ -77,6 +106,7 @@
     "chips": {
       "catch_up": "Last 90 s",
       "answer": "Answer",
+      "auto_short": "Auto",
       "auto_answer": "Auto-answer",
       "which_question": "Which question?",
       "shorten": "Shorten last answer",
@@ -381,6 +411,10 @@
           "description": "Fastest answers: the first words arrive in under a second.",
           "key_label": "Groq API key"
         },
+        "codex": {
+          "name": "Codex · ChatGPT",
+          "description": "Uses your ChatGPT sign-in in Codex CLI. Questions and context go to OpenAI."
+        },
         "ollama": {
           "name": "Ollama (local)",
           "description": "Fully on this computer — transcripts never leave it."
@@ -558,7 +592,7 @@
       "context_window_label": "Context window",
       "context_window_hint": "Seconds of recent conversation sent with each question (10–600).",
       "detailed_answers_label": "Detailed answers",
-      "detailed_answers_hint": "Raise the output limit so answers truncate less often. Slightly slower. Off by default for short, snappy replies.",
+      "detailed_answers_hint": "Includes a relevant example and explanation and raises the output limit. Short follow-ups stay brief.",
       "auto_answer_label": "Auto-answer",
       "auto_answer_hint": "During a call, answer on its own once the other side finishes a question. Every question it catches is a paid request to your provider. Off by default.",
       "streaming_label": "Answers",
@@ -771,6 +805,10 @@
         "groq": {
           "label": "Groq",
           "blurb": "Fastest answers. Cheaper, with a smaller choice of models."
+        },
+        "codex": {
+          "label": "Codex · ChatGPT",
+          "blurb": "Uses your ChatGPT sign-in in Codex CLI. Questions and context go to OpenAI."
         },
         "ollama": {
           "label": "Ollama (local)",

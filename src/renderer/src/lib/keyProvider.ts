@@ -1,7 +1,7 @@
 import type { LlmProvider } from '@shared/types'
 import { redactSecret, redactedSecretMask } from '@shared/settingsBoundary'
 
-export type KeyProvider = Exclude<LlmProvider, 'ollama'> | 'elevenlabs' | 'tavily'
+export type KeyProvider = Exclude<LlmProvider, 'ollama' | 'codex'> | 'elevenlabs' | 'tavily'
 
 export type KeySettingsField =
   | 'vercelApiKey'

@@ -8,6 +8,7 @@ const LLM_PROVIDER_NAMES: Record<LlmProvider, string> = {
   openai: 'OpenAI',
   'google-gemini': 'Google Gemini',
   groq: 'Groq',
+  codex: 'Codex',
   ollama: 'Ollama'
 }
 
@@ -48,6 +49,8 @@ export function llmProviderStatus(
       return settings.googleAiApiKey ? 'ok' : 'missing'
     case 'groq':
       return settings.groqApiKey ? 'ok' : 'missing'
+    case 'codex':
+      return 'unknown'
     case 'ollama':
       // Ollama doesn't need an API key — the right question is "is the
       // local daemon reachable on the configured host?". `ollama` is null
@@ -76,6 +79,7 @@ export function llmProviderConfigured(settings: AppSettings): boolean {
       return !!settings.googleAiApiKey
     case 'groq':
       return !!settings.groqApiKey
+    case 'codex':
     case 'ollama':
       return true
   }

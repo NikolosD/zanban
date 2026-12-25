@@ -15,6 +15,9 @@ export interface ShortcutHandlers {
   onShowDashboard(): void
   onScrollAnswerUp(): void
   onScrollAnswerDown(): void
+  onPreviousAnswer(): void
+  onNextAnswer(): void
+  onToggleSidePanel(): void
   onExpandCode(): void
 }
 
@@ -38,6 +41,9 @@ type AppHotkeys = ReturnType<typeof getSettings>['hotkeys']
 const OVERLAY_ACTIONS: Array<keyof AppHotkeys> = [
   'scrollAnswerUp',
   'scrollAnswerDown',
+  'previousAnswer',
+  'nextAnswer',
+  'toggleSidePanel',
   'expandCode'
 ]
 
@@ -63,6 +69,9 @@ function actionHandlers(handlers: ShortcutHandlers): Record<keyof AppHotkeys, ()
     showDashboard: handlers.onShowDashboard,
     scrollAnswerUp: handlers.onScrollAnswerUp,
     scrollAnswerDown: handlers.onScrollAnswerDown,
+    previousAnswer: handlers.onPreviousAnswer,
+    nextAnswer: handlers.onNextAnswer,
+    toggleSidePanel: handlers.onToggleSidePanel,
     expandCode: handlers.onExpandCode
   }
 }

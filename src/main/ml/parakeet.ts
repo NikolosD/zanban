@@ -39,6 +39,9 @@ interface SherpaModule {
 
 interface SpeechStream {
   vad: SherpaVad
+  audio: Float32Array
+  written: number
+  previousEnd: number
   // Decodes run one after another so each feed returns its phrases in order.
   decoded: Promise<unknown>
 }
@@ -91,13 +94,47 @@ export function createParakeet(modelsDir: string): Parakeet {
     return loading
   }
 
+  // Silero can mark the start several syllables late. Keep enough PCM for one
+  // maximum-length phrase plus both edges, without waiting for extra audio.
+  function remember(stream: SpeechStream, samples: Float32Array) {
+    const ring = stream.audio
+    for (let i = 0; i < samples.length; ) {
+      const offset = stream.written % ring.length
+      const take = Math.min(samples.length - i, ring.length - offset)
+      ring.set(samples.subarray(i, i + take), offset)
+      stream.written += take
+      i += take
+    }
+  }
+
+  function withEdges(stream: SpeechStream, phrase: SherpaVadSegment) {
+    const end = phrase.start + phrase.samples.length
+    const start = Math.max(stream.previousEnd, phrase.start - 9600, 0)
+    stream.previousEnd = end
+    const ring = stream.audio
+    if (
+      !phrase.samples.length ||
+      start > phrase.start ||
+      end > stream.written ||
+      start < stream.written - ring.length
+    )
+      return phrase
+    const length = Math.min(stream.written, end + 1920) - start
+    const samples = new Float32Array(length)
+    const offset = start % ring.length
+    const first = Math.min(length, ring.length - offset)
+    samples.set(ring.subarray(offset, offset + first))
+    if (first < length) samples.set(ring.subarray(0, length - first), first)
+    return { start, samples }
+  }
+
   function decodeReady(
     recognizer: SherpaRecognizer,
     stream: SpeechStream
   ): Promise<SpeechSegment[]> {
     const ready: SherpaVadSegment[] = []
     while (!stream.vad.isEmpty()) {
-      ready.push(stream.vad.front(false))
+      ready.push(withEdges(stream, stream.vad.front(false)))
       stream.vad.pop()
     }
     const run = stream.decoded.then(async () => {
@@ -127,9 +164,16 @@ export function createParakeet(modelsDir: string): Parakeet {
       const { sherpa, recognizer } = await load()
       let stream = streams.get(id)
       if (!stream) {
-        stream = { vad: createVad(sherpa, dir), decoded: Promise.resolve() }
+        stream = {
+          vad: createVad(sherpa, dir),
+          decoded: Promise.resolve(),
+          audio: new Float32Array(12 * SAMPLE_RATE),
+          written: 0,
+          previousEnd: 0
+        }
         streams.set(id, stream)
       }
+      remember(stream, samples)
       stream.vad.acceptWaveform(samples)
       return decodeReady(recognizer, stream)
     },

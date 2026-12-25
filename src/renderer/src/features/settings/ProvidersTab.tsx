@@ -47,6 +47,7 @@ export const LLM_PROVIDERS: LlmProviderEntry[] = [
     badge: 'recommended',
     keyUrl: 'https://vercel.com/dashboard/ai/gateway'
   },
+  { value: 'codex', badge: null },
   { value: 'anthropic', badge: null, keyUrl: 'https://console.anthropic.com/settings/keys' },
   { value: 'openai', badge: null, keyUrl: 'https://platform.openai.com/api-keys' },
   { value: 'google-gemini', badge: null, keyUrl: 'https://aistudio.google.com/app/apikey' },
@@ -341,7 +342,7 @@ function ProviderTestButton({
 }: {
   probe: ProviderCheck
   /** The stored key; main sends it back redacted once it has been saved. */
-  savedKey: string | null
+  savedKey?: string | null
 }) {
   const { t } = useTranslation()
   const { testing, result, check } = probe
@@ -362,7 +363,7 @@ function ProviderTestButton({
         variant="outline"
         size="sm"
         className="h-7 gap-1.5 px-2.5 text-small"
-        disabled={!savedKey || testing}
+        disabled={savedKey === null || savedKey === '' || testing}
         onClick={() => void check()}
       >
         <Plug className="size-3" />
@@ -512,6 +513,7 @@ function LlmCredentials({
       </div>
     )
   }
+  if (provider === 'codex') return <ProviderTestButton probe={probe} />
   if (provider === 'ollama') {
     const ok = ollama?.running
     const modelCount = ollama?.models.length ?? 0

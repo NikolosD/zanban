@@ -1,3 +1,4 @@
+import { closeCodexServer } from './providers/llm/codexServer.js'
 import './devEnv.js'
 import { randomUUID } from 'node:crypto'
 import {
@@ -302,9 +303,10 @@ app.whenReady().then(async () => {
     applyDashboardVisibility()
   }
 
-  function showOverlay(): void {
+  function showOverlay(focus = true): void {
     const win = ensureOverlay()
-    win.show()
+    if (focus) win.show()
+    else if (!win.isVisible()) win.showInactive()
     win.setContentProtection(stealthOn)
   }
   handleIpc(IPC.overlay.show, () => showOverlay())
@@ -321,7 +323,13 @@ app.whenReady().then(async () => {
     (overlayPosition) => setSettings({ overlayPosition })
   )
   handleIpc(IPC.overlay.setWidth, (_e, requested: number) => {
-    if (!overlayWindow || overlayWindow.isDestroyed() || !Number.isFinite(requested)) return
+    if (
+      !overlayWindow ||
+      overlayWindow.isDestroyed() ||
+      overlayWindowIpc.isDocked() ||
+      !Number.isFinite(requested)
+    )
+      return
     const bounds = overlayWindow.getBounds()
     const display = screen.getDisplayMatching(bounds)
     const width = fitOverlayWidth(requested, bounds.x, display.workArea)
@@ -519,7 +527,7 @@ app.whenReady().then(async () => {
       }
     }).catch(() => null)
     if (!snap) return
-    showOverlay()
+    showOverlay(false)
     overlayWindow.webContents.send(IPC.overlay.snapshotAnswer, snap)
   }
 
@@ -656,14 +664,14 @@ app.whenReady().then(async () => {
     onToggleSession: toggleSession,
     onToggleOverlay: () => {
       if (overlayWindow?.isVisible()) overlayWindow.hide()
-      else showOverlay()
+      else showOverlay(false)
     },
     onAskAi: () => {
       showOverlay()
       overlayWindow?.webContents.send(IPC.overlay.focusAsk)
     },
     onAnswerLast: () => {
-      showOverlay()
+      showOverlay(false)
       overlayWindow?.webContents.send(IPC.overlay.answerLast)
     },
     onHideShow: () => setStealth(!stealthOn),
@@ -683,6 +691,9 @@ app.whenReady().then(async () => {
     // Sent without showOverlay(): scrolling must not pull focus from the user's editor.
     onScrollAnswerUp: () => sendToVisibleOverlay(IPC.overlay.scrollAnswer, 'up'),
     onScrollAnswerDown: () => sendToVisibleOverlay(IPC.overlay.scrollAnswer, 'down'),
+    onPreviousAnswer: () => sendToVisibleOverlay(IPC.overlay.navigateAnswer, -1),
+    onNextAnswer: () => sendToVisibleOverlay(IPC.overlay.navigateAnswer, 1),
+    onToggleSidePanel: () => sendToVisibleOverlay(IPC.overlay.toggleSidePanel),
     onExpandCode: () => sendToVisibleOverlay(IPC.overlay.toggleExpandCode)
   })
   if (failedHotkeys.length > 0) {
@@ -808,6 +819,7 @@ function installAppMenu(): void {
 }
 
 app.on('will-quit', () => {
+  closeCodexServer()
   unregisterShortcuts()
   destroyTray()
   // F4: tear down the singleton Tesseract worker (WASM/process) so it doesn't

@@ -1,15 +1,17 @@
 import { useEffect, useRef } from 'react'
 import {
   endsWithQuestionMark,
-  findQuestion,
+  interviewQuestions,
+  isShortFollowUp,
   lastSystemFinal,
   questionKey,
   systemSpeechSince
 } from '@shared/questions'
 import { useTranscript } from '@renderer/features/transcript/store'
+import { hasCode } from './answerCode'
 import { useAi } from './store'
 
-export const AUTO_ANSWER_SILENCE_MS = 1200
+export const AUTO_ANSWER_SILENCE_MS = 900
 export const AUTO_ANSWER_REPEAT_MS = 90_000
 
 interface AutoAnswerOptions {
@@ -17,18 +19,10 @@ interface AutoAnswerOptions {
   /** An ask is being dispatched; asking now would be dropped. */
   busy: boolean
   ask(question: string): void
-  /** A question went unanswered, or null once that no longer matters. */
+  /** Questions waiting for the current response to finish. */
   onSkipped?(question: string | null): void
 }
 
-/**
- * Asks once the other side has gone quiet after a question. A question that
- * ends while an answer is still on its way is skipped, not queued: the user is
- * reading that answer, and a card swapped in late answers a moment that passed.
- * The caller is told, so the user can still ask for it.
- * A question with no closing punctuation waits a second silence first, since the
- * recognizer may only have caught its first half.
- */
 export function useAutoAnswer({ enabled, busy, ask, onSkipped }: AutoAnswerOptions): void {
   const busyRef = useRef(busy)
   const askRef = useRef(ask)
@@ -54,6 +48,35 @@ export function useAutoAnswer({ enabled, busy, ask, onSkipped }: AutoAnswerOptio
     // the next sound arrives.
     let judgedId = lastSystemFinal(useTranscript.getState().finals)?.id ?? null
     let lastMessageId = useAi.getState().messages.at(-1)?.id
+    let pending: { text: string; at: number }[] = []
+    let drainTimer: ReturnType<typeof setTimeout> | undefined
+    let sending = false
+    function scheduleDrain(delay: number) {
+      clearTimeout(drainTimer)
+      if (pending.length) drainTimer = setTimeout(drain, delay)
+    }
+    function drain() {
+      if (busyRef.current) {
+        scheduleDrain(150)
+        return
+      }
+      if (useAi.getState().messages.at(-1)?.status === 'streaming') return
+      // Code generation can occupy the entire one-minute Codex request window.
+      const lifetime = hasCode(useAi.getState().messages.at(-1)?.answer ?? '') ? 65_000 : 20_000
+      const batch = pending.filter((q) => Date.now() - q.at < lifetime)
+      pending = []
+      onSkippedRef.current?.(null)
+      if (batch.length) dispatch(batch.map((q) => q.text))
+    }
+    function dispatch(questions: string[]) {
+      const keys = questions.map(questionKey)
+      if (keys.some((key) => !isShortFollowUp(key))) {
+        for (const key of at.keys()) if (isShortFollowUp(key)) at.delete(key)
+      }
+      for (const key of keys) at.set(key, Date.now())
+      sending = true
+      askRef.current(questions.join(' '))
+    }
     let timer: ReturnType<typeof setTimeout> | undefined
 
     function repeatedRecently(key: string): boolean {
@@ -69,21 +92,32 @@ export function useAutoAnswer({ enabled, busy, ask, onSkipped }: AutoAnswerOptio
     function settle(waited: boolean): void {
       const speech = systemSpeechSince(useTranscript.getState().finals, judgedId)
       if (!speech) return
-      const question = findQuestion(speech.text)
-      if (question && !endsWithQuestionMark(question) && !waited) {
+      const followUp = Boolean(useAi.getState().messages.at(-1)?.question)
+      const questions = interviewQuestions(speech.text, followUp)
+      if (!waited && questions.length && !endsWithQuestionMark(speech.text)) {
         timer = setTimeout(() => settle(true), AUTO_ANSWER_SILENCE_MS)
         return
       }
       judgedId = speech.lastId
-      if (!question) return
-      const key = questionKey(question)
-      if (repeatedRecently(key)) return
-      if (busyRef.current || useAi.getState().messages.at(-1)?.status === 'streaming') {
-        onSkippedRef.current?.(question)
+      const seen = new Set(pending.map((q) => questionKey(q.text)))
+      const fresh = questions.filter((q) => {
+        const key = questionKey(q)
+        if (seen.has(key) || repeatedRecently(key)) return false
+        seen.add(key)
+        return true
+      })
+      if (!fresh.length) return
+      if (
+        pending.length ||
+        busyRef.current ||
+        useAi.getState().messages.at(-1)?.status === 'streaming'
+      ) {
+        pending = [...pending, ...fresh.map((text) => ({ text, at: Date.now() }))].slice(-3)
+        onSkippedRef.current?.(pending.map((q) => q.text).join(' '))
+        scheduleDrain(200)
         return
       }
-      at.set(key, Date.now())
-      askRef.current(question)
+      dispatch(fresh.slice(-3))
     }
 
     const unsubscribeTranscript = useTranscript.subscribe((s, prev) => {
@@ -101,15 +135,22 @@ export function useAutoAnswer({ enabled, busy, ask, onSkipped }: AutoAnswerOptio
     // auto-ask of the same question.
     const unsubscribeAi = useAi.subscribe((s) => {
       const id = s.messages.at(-1)?.id
-      if (id === lastMessageId) return
+      if (id === lastMessageId) {
+        if (pending.length && s.messages.at(-1)?.status !== 'streaming') scheduleDrain(450)
+        return
+      }
       lastMessageId = id
-      judgedId = lastSystemFinal(useTranscript.getState().finals)?.id ?? judgedId
+      if (!sending) judgedId = lastSystemFinal(useTranscript.getState().finals)?.id ?? judgedId
+      sending = false
+      pending = []
+      clearTimeout(drainTimer)
       onSkippedRef.current?.(null)
     })
 
     return () => {
       unsubscribeTranscript()
       unsubscribeAi()
+      clearTimeout(drainTimer)
       clearTimeout(timer)
       onSkippedRef.current?.(null)
     }

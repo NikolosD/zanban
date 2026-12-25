@@ -36,7 +36,7 @@ const phrase = (source: string): RegExp => new RegExp(`^(?:${source})(?: |$)`, '
 const AUDIENCE = '(?:you|you all|all of you|everyone|everybody|anyone|anybody|all)'
 const CALL_CHECK_INS = [
   phrase(`(?:can|could|do|did) ${AUDIENCE} (?:hear|see) (?:me|us|my screen|the screen)`),
-  new RegExp(`^(?:can|could|do|did) ${AUDIENCE} (?:hear|see) (?:this|that)$`, 'u'),
+  new RegExp(`^(?:can|could|do|did) ${AUDIENCE} (?:hear|see) (?:this|that|it)$`, 'u'),
   phrase(
     '(?:is|are) (?:everyone|everybody|anyone|you all|all of you) (?:able|ready|here|there|good|ok|okay|fine|with me|following)'
   ),
@@ -184,4 +184,54 @@ export function currentQuestion(finals: readonly TranscriptSegment[]): string | 
   const spoken = systemSpeechSince(finals, null)
   if (!spoken) return undefined
   return lastQuestion(spoken.text) ?? lastSystemFinal(finals)?.text.trim()
+}
+
+const SHORT_FOLLOW_UP = /^(?:почему|зачем|как именно|например|why|how so|for example)$/u
+const TASK_OPENER =
+  /^(?:пожалуйста |please )?(?:напиши(?:те)?|реализуй(?:те)?|реши(?:те)?|спроектируй(?:те)?|составь(?:те)?|write|implement|solve|design) /u
+const TASK_SUBJECT =
+  /(?:^| )(?:функцию|программу|код|метод|запрос|алгоритм|решение|задачу|сервис|структуру|тесты?|обработчик|класс|систему|api|sql|function|program|code|method|query|algorithm|solution|problem|service|tests?|handler|class|system)(?: |$)/u
+
+export function isShortFollowUp(key: string): boolean {
+  return SHORT_FOLLOW_UP.test(key)
+}
+
+export function interviewQuestions(text: string, followUp: boolean): string[] {
+  const parts = text.trim().split(SENTENCE_BREAK)
+  return parts.flatMap((raw) => {
+    const part = raw.replace(
+      /(?<![\p{L}])г[ао]р{1,2}утин(а|у|ы|ой|е|ами|ах|ам)?(?![\p{L}])/giu,
+      (_, suffix: string | undefined) => 'горутин' + (suffix ?? '')
+    )
+    const normalized = withoutLeadingFillers(tokenize(part)).join(' ')
+    if (CALL_CHECK_INS.some((re) => re.test(normalized))) return []
+    if (/^(?:расскажи(?:те)?|объясни(?:те)?|опиши(?:те)?) пожалуйста$/u.test(normalized)) return []
+    if (TASK_OPENER.test(normalized) && TASK_SUBJECT.test(normalized)) return [part]
+    if (
+      /^(?:а )?(?:когда|как|зачем|почему|где)\s+(?:(?:его|её|ее|их|это|здесь|там)\s+)?(?:нужно|надо|следует|можно|стоит|лучше)\s+[^,;.?!]{3,}\.?$/iu.test(
+        part
+      )
+    )
+      return [part.replace(/\.?$/, '?')]
+    const found = findQuestion(part)
+    if (found) return [found]
+    if (
+      /^(?:расскажи(?:те)?|опиши(?:те)?|объясни(?:те)?|приведи(?:те)?|назови(?:те)?|tell me|describe|explain)[,:]?\s+.{4,}/iu.test(
+        part
+      )
+    )
+      return [part]
+    if (
+      /^(?:что такое|как [а-яё]+(?:ть|ти|чь)(?:ся)?|зачем нужен|для чего нужен)\s+.{2,}[.!]?$/iu.test(
+        part
+      ) ||
+      (/^(?:почему|зачем|когда|какие|какой|сколько|чем|как|что такое|а в|а на|что за|где|какая|как именно|какой был|how about|what about|why|what is)\s+.+\?$/iu.test(
+        part
+      ) &&
+        !/^как (?:у вас )?дела/iu.test(part))
+    )
+      return [part]
+    if (followUp && endsWithQuestionMark(part) && isShortFollowUp(normalized)) return [part]
+    return []
+  })
 }

@@ -51,6 +51,14 @@ afterEach(() => {
 })
 
 describe('overlay drag loop', () => {
+  it('keeps the original grab offset when dragging out of the sidebar', () => {
+    const win = new FakeWindow()
+    electron.cursor = { x: 690, y: 55 }
+    startOverlayDrag(win as never, vi.fn(), { x: 100, y: 30 })
+    vi.advanceTimersByTime(DRAG_TICK_MS)
+    expect(win.position).toEqual([590, 25])
+  })
+
   it('moves the window with the cursor, keeping the grab offset', () => {
     const { win } = setup()
     electron.cursor = { x: 800, y: 130 }

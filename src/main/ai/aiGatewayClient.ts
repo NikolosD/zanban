@@ -15,6 +15,7 @@ import { sessionManager } from '../transcription/sessionManager.js'
 import type { LlmProvider, TranscriptSegment } from '../../shared/types.js'
 import {
   buildContinuePrompt,
+  buildInterviewPrompt,
   buildSystemPrompt,
   buildUserPrompt,
   buildVisionSystemPrompt
@@ -165,6 +166,7 @@ export interface AskOptions {
   ocrText?: string
   modelOverride?: string
   continueFrom?: string
+  targetQuestion?: string
   skipRetrieval?: boolean
 }
 
@@ -344,8 +346,12 @@ export async function ask(opts: AskOptions): Promise<{ requestId: string }> {
       // augmentation never holds up the answer (the embedder can take seconds
       // to load on first use).
       // A continuation already carries its context in the answer so far.
+      const target = opts.targetQuestion?.trim()
+      const prompt = target ? buildInterviewPrompt(target, settings.detailedAnswers) : opts.prompt
       const searchQuery =
-        cut || opts.skipRetrieval ? '' : retrievalQueryFor(opts.prompt, transcriptBuffer.recent())
+        cut || opts.skipRetrieval
+          ? ''
+          : (target ?? retrievalQueryFor(opts.prompt, transcriptBuffer.recent()))
       const ragStrategy = activePersona?.ragStrategy
       const liveCall = sessionManager.getState()
       const noRetrieval: RetrievalResult = { prompt: '', sources: [] }
@@ -393,8 +399,9 @@ export async function ask(opts: AskOptions): Promise<{ requestId: string }> {
       // any stale sources from a previous turn.
       if (!cut) broadcast(IPC.ai.sources, { requestId, sources: retrieval.sources })
 
+      if (abort.signal.aborted) throw new Error('Request cancelled')
       const userPrompt = buildUserPrompt({
-        userPrompt: cut ? buildContinuePrompt(cut.prompt, cut.answer) : opts.prompt,
+        userPrompt: cut ? buildContinuePrompt(cut.prompt, cut.answer) : prompt,
         meetingContext: settings.meetingContext,
         segments: transcriptBuffer.recent(),
         contextSeconds: opts.contextSeconds ?? settings.contextSeconds,
@@ -449,7 +456,7 @@ export async function ask(opts: AskOptions): Promise<{ requestId: string }> {
         const stream = streamWithFallback(attempts, {
           system: hasImage
             ? buildVisionSystemPrompt(personaText, responseLanguage, settings.uiLocale)
-            : buildSystemPrompt(personaText, responseLanguage),
+            : buildSystemPrompt(personaText, responseLanguage, settings.detailedAnswers),
           prompt: userPrompt,
           temperature: hasImage ? 0.3 : 0.4,
           maxOutputTokens,
@@ -485,12 +492,13 @@ export async function ask(opts: AskOptions): Promise<{ requestId: string }> {
         const finishReason = entry.stoppedByUser ? 'stop' : next.done ? next.value : undefined
         if (finishReason === 'length') {
           rememberCutAnswer(requestId, {
-            prompt: cut?.prompt ?? opts.prompt,
+            prompt: cut?.prompt ?? target ?? opts.prompt,
             answer: (cut?.answer ?? '') + fullAnswer
           })
         }
-        recordExchange(opts.prompt, fullAnswer)
-        void recordAiExchange(opts.prompt, fullAnswer, chosen.model).catch(() => {})
+        if (fullAnswer) recordExchange(target ?? opts.prompt, fullAnswer)
+        if (fullAnswer)
+          void recordAiExchange(target ?? opts.prompt, fullAnswer, chosen.model).catch(() => {})
         broadcast(IPC.ai.done, { requestId, finishReason })
         if (chosen !== attempts[0]) {
           console.info(`[ai] answered via fallback provider: ${chosen.provider.id}`)
@@ -499,8 +507,9 @@ export async function ask(opts: AskOptions): Promise<{ requestId: string }> {
         // An explicit Stop can surface as an AbortError from the SDK — treat
         // it as a clean finalize, not a failure.
         if (entry.stoppedByUser) {
-          recordExchange(opts.prompt, fullAnswer)
-          void recordAiExchange(opts.prompt, fullAnswer, chosen.model).catch(() => {})
+          if (fullAnswer) recordExchange(target ?? opts.prompt, fullAnswer)
+          if (fullAnswer)
+            void recordAiExchange(target ?? opts.prompt, fullAnswer, chosen.model).catch(() => {})
           broadcast(IPC.ai.done, { requestId, finishReason: 'stop' })
           return
         }

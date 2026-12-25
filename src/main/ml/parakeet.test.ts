@@ -135,6 +135,20 @@ describe('createParakeet', () => {
     ])
   })
 
+  it('recovers a delayed onset across the ring boundary without replaying prior speech', async () => {
+    const parakeet = createParakeet(dir)
+    sherpa.segmentsPerFeed = [
+      [],
+      [
+        { start: 193000, length: 8000 },
+        { start: 205000, length: 5000 }
+      ]
+    ]
+    await parakeet.feed('system', new Float32Array(185000))
+    const decoded = await parakeet.feed('system', new Float32Array(27000))
+    expect(decoded.map((d) => d.text)).toEqual(['phrase of 19520', 'phrase of 10920'])
+    expect(decoded[1]?.startMs).toBe(Math.round(201000 / 16))
+  })
   it('flushes the phrase still being spoken when the stream ends', async () => {
     const parakeet = createParakeet(dir)
     await parakeet.feed('mic', new Float32Array(1600))

@@ -34,6 +34,18 @@ beforeEach(() => {
 })
 
 describe('retrieve', () => {
+  it('skips call logistics but searches when the speaker adds a real question', async () => {
+    hits.value = [hit({})]
+    const greeting = 'Всем привет. Меня хорошо слышно? Спасибо.'
+    expect((await retrieve(greeting)).sources).toEqual([])
+    expect((await retrieve(greeting + ' Что такое горутина?')).sources).toHaveLength(1)
+    expect((await retrieve(greeting + ' Напомни детали резюме.')).sources).toHaveLength(1)
+    expect((await retrieve('Hello everyone. Can you hear me?')).sources).toEqual([])
+    expect(
+      (await retrieve('Hello everyone. Can you hear me? Why did you choose Go?')).sources
+    ).toHaveLength(1)
+  })
+
   it('returns empty prompt + sources when nothing is retrieved', async () => {
     const r = await retrieve('q')
     expect(r.prompt).toBe('')

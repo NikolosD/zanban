@@ -19,6 +19,9 @@ describe('hotkeyLabel', () => {
       'showDashboard',
       'scrollAnswerUp',
       'scrollAnswerDown',
+      'previousAnswer',
+      'nextAnswer',
+      'toggleSidePanel',
       'expandCode'
     ] as const
     for (const id of ids) {
@@ -47,6 +50,9 @@ describe('hotkeyHint', () => {
       'showDashboard',
       'scrollAnswerUp',
       'scrollAnswerDown',
+      'previousAnswer',
+      'nextAnswer',
+      'toggleSidePanel',
       'expandCode'
     ] as const
     for (const id of ids) {

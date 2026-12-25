@@ -343,6 +343,29 @@ describe('useAutoAnswer', () => {
     expect(ask).not.toHaveBeenCalled()
   })
 
+  it('accepts the same short follow-up on a new topic while suppressing an echo', () => {
+    const ask = asksInto()
+    mountAutoAnswer(ask)
+    startSession()
+    for (const question of [
+      'Почему Go?',
+      'А почему?',
+      'А почему?',
+      'Что такое канал?',
+      'А почему?'
+    ]) {
+      say(question)
+      wait(AUTO_ANSWER_SILENCE_MS)
+      act(() => useAi.getState().finishRequest('r' + ask.mock.calls.length, 'stop'))
+    }
+    expect(ask.mock.calls.flat()).toEqual([
+      'Почему Go?',
+      'А почему?',
+      'Что такое канал?',
+      'А почему?'
+    ])
+  })
+
   it('never answers the same question twice', () => {
     const { ask } = mountAutoAnswer()
     startSession()
@@ -428,7 +451,7 @@ describe('useAutoAnswer', () => {
     expect(ask).toHaveBeenCalledTimes(2)
   })
 
-  it('skips a question that ends while an answer is still streaming', () => {
+  it('queues a question that ends while an answer is still streaming', () => {
     const { ask } = mountAutoAnswer()
     startSession()
     act(() => useAi.getState().newRequest('Answer last question', 'r1'))
@@ -437,15 +460,69 @@ describe('useAutoAnswer', () => {
     expect(ask).not.toHaveBeenCalled()
 
     act(() => useAi.getState().finishRequest('r1', 'stop'))
-    wait(30_000)
-    expect(ask).not.toHaveBeenCalled()
+    wait(500)
+    expect(ask).toHaveBeenCalledWith(QUESTION)
 
     say(NEXT_QUESTION)
     wait(AUTO_ANSWER_SILENCE_MS)
-    expect(ask).toHaveBeenCalledTimes(1)
-    expect(ask).toHaveBeenCalledWith(NEXT_QUESTION)
+    expect(ask).toHaveBeenCalledTimes(2)
+    expect(ask).toHaveBeenLastCalledWith(NEXT_QUESTION)
   })
 
+  it('batches consecutive questions and answers a follow-up after the first answer', () => {
+    const { ask } = mountAutoAnswer(asksInto())
+    startSession()
+    say('Почему Go? Что такое канал?')
+    wait(AUTO_ANSWER_SILENCE_MS)
+    expect(ask).toHaveBeenCalledWith('Почему Go? Что такое канал?')
+    say('А почему?')
+    wait(AUTO_ANSWER_SILENCE_MS)
+    say('А почему?')
+    wait(AUTO_ANSWER_SILENCE_MS)
+    expect(ask).toHaveBeenCalledTimes(1)
+    act(() => useAi.getState().finishRequest('r1'))
+    wait(500)
+    expect(ask).toHaveBeenCalledTimes(2)
+    expect(ask).toHaveBeenLastCalledWith('А почему?')
+  })
+  it('keeps a follow-up through a long code generation', () => {
+    const { ask } = mountAutoAnswer(asksInto())
+    startSession()
+    say(QUESTION)
+    wait(AUTO_ANSWER_SILENCE_MS)
+    say(NEXT_QUESTION)
+    wait(23000)
+    act(() => {
+      useAi.getState().appendChunk('r1', '```go\nfunc main() {}\n```')
+      useAi.getState().finishRequest('r1')
+    })
+    wait(1000)
+    expect(ask).toHaveBeenLastCalledWith(NEXT_QUESTION)
+  })
+
+  it('drops stale queued questions', () => {
+    const { ask } = mountAutoAnswer(asksInto())
+    startSession()
+    say(QUESTION)
+    wait(AUTO_ANSWER_SILENCE_MS)
+    say(NEXT_QUESTION)
+    wait(23000)
+    act(() => useAi.getState().finishRequest('r1'))
+    wait(1000)
+    expect(ask).toHaveBeenCalledTimes(1)
+  })
+  it('ignores a connection check and recognises a Russian request split at a pause', () => {
+    const { ask } = mountAutoAnswer()
+    startSession()
+    say('Меня слышно?')
+    wait(2000)
+    expect(ask).not.toHaveBeenCalled()
+    say('Расскажите про свой')
+    wait(AUTO_ANSWER_SILENCE_MS + 100)
+    say('первый проект.')
+    wait(2 * AUTO_ANSWER_SILENCE_MS)
+    expect(ask).toHaveBeenCalledWith('Расскажите про свой первый проект.')
+  })
   it('reports a skipped question and clears it when the next ask starts', () => {
     const ask = vi.fn()
     const onSkipped = vi.fn()

@@ -33,14 +33,18 @@ function refitHeight(win: BrowserWindow): void {
  * updateOverlayDragHeight) because setPosition alone can change the
  * size when the window crosses monitors of different scale factors.
  */
-export function startOverlayDrag(win: BrowserWindow, onStop: (position: Point) => void): void {
+export function startOverlayDrag(
+  win: BrowserWindow,
+  onStop: (position: Point) => void,
+  origin?: Point
+): void {
   stopOverlayDrag()
   const cursor = screen.getCursorScreenPoint()
   const [winX = 0, winY = 0] = win.getPosition()
   const [width = 0, startHeight = 0] = win.getSize()
   let height = startHeight
-  const grabX = cursor.x - winX
-  const grabY = cursor.y - winY
+  const grabX = origin?.x ?? cursor.x - winX
+  const grabY = origin?.y ?? cursor.y - winY
   let last = { x: winX, y: winY }
 
   const timer = setInterval(() => {

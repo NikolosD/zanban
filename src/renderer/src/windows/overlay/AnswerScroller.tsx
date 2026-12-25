@@ -16,7 +16,7 @@ export function AnswerScroller({
   ref,
   children
 }: {
-  maxHeight: number
+  maxHeight?: number
   contentKey: unknown
   ref?: React.Ref<HTMLDivElement>
   children: React.ReactNode
@@ -56,16 +56,17 @@ export function AnswerScroller({
   }
 
   return (
-    <div className="relative min-w-0">
+    <div className={cn('relative min-w-0', maxHeight === undefined && 'min-h-0 flex-1')}>
       <div
         ref={setRefs}
         data-interactive
         data-no-drag
         data-more-below={moreBelow}
         onScroll={measure}
-        style={{ maxHeight: `${maxHeight}px` }}
+        style={{ maxHeight }}
         className={cn(
           'flex min-w-0 cursor-auto flex-col overflow-y-auto overflow-x-hidden px-1',
+          maxHeight === undefined && 'h-full',
           moreBelow && '[mask-image:linear-gradient(to_bottom,black_calc(100%-24px),transparent)]'
         )}
       >

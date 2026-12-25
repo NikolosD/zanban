@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import type { TranscriptSegment } from '../../shared/types.js'
 import { createMlTasks } from '../ml/tasks.js'
-import { DEFAULT_DISTANCE_THRESHOLD, selectHits } from './ragRetriever.js'
+import { retrieveHits } from './ragRetriever.js'
 import { chunkSegments, chunkText } from './semanticChunker.js'
 import { cleanSegments } from './transcriptCleaner.js'
 import type { RetrievedChunk } from './vectorStore.js'
@@ -26,9 +26,7 @@ const BASELINE = {
   smallTalkMaxInjected: 1
 }
 
-// The production search over-fetches this many times k before selecting.
 const K = 6
-const OVERFETCH = 3
 
 type Turn = ['You' | 'Them', string]
 
@@ -243,8 +241,8 @@ describe.skipIf(!ENABLED)('retrieval eval', () => {
         )
         .sort((a, b) => a.distance - b.distance)
     }
-    const inject = (ranked: RetrievedChunk[]): RetrievedChunk[] =>
-      selectHits(ranked.slice(0, K * OVERFETCH), K, DEFAULT_DISTANCE_THRESHOLD)
+    const inject = (query: string, ranked: RetrievedChunk[]) =>
+      retrieveHits(query, async (_, limit) => ranked.slice(0, limit), { topK: K })
 
     let found = 0
     let selectedFound = 0
@@ -252,17 +250,20 @@ describe.skipIf(!ENABLED)('retrieval eval', () => {
     for (const [query, expected] of QUERIES) {
       const ranked = await rank(query)
       if (ranked.slice(0, K).some((h) => h.sourceId === expected)) found++
-      const injected = inject(ranked)
+      const injected = await inject(query, ranked)
       if (injected.some((h) => h.sourceId === expected)) selectedFound++
       unrelated += injected.filter((h) => h.sourceId !== expected).length
     }
     let offTopicHits = 0
     for (const query of OFF_TOPIC) {
-      if (inject(await rank(query)).length > 0) offTopicHits++
+      if ((await inject(query, await rank(query))).length > 0) offTopicHits++
     }
     let smallTalkMaxInjected = 0
     for (const tail of SMALL_TALK) {
-      smallTalkMaxInjected = Math.max(smallTalkMaxInjected, inject(await rank(tail)).length)
+      smallTalkMaxInjected = Math.max(
+        smallTalkMaxInjected,
+        (await inject(tail, await rank(tail))).length
+      )
     }
 
     const metrics = {

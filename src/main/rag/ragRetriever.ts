@@ -1,3 +1,4 @@
+import { interviewQuestions } from '../../shared/questions.js'
 import { search, type RetrievedChunk } from './vectorStore.js'
 
 // L2 on unit vectors (cosine ≈ 0.33), calibrated on the multilingual encoder:
@@ -146,6 +147,38 @@ export function selectHits(
   return kept.map((o) => o.hit)
 }
 
+const CALL_SIGNALS = [
+  /\b(?:hi|hello|welcome) (?:everyone|all|folks)\b|всем привет|добрый (?:день|вечер)/iu,
+  /\bthanks? (?:you|for|everyone|everybody|again)\b|спасибо/iu,
+  /\b(?:hear me|can you see it)\b|(?:меня|вам) (?:хорошо )?(?:слышно|видно)/iu,
+  /\bshare my screen\b|покажу экран|демонстраци[яю] экрана/iu,
+  /\bconnection (?:dropped|issues)\b|пропала связь/iu,
+  /\b(?:bye|see you|take care)\b|до (?:связи|скорой встречи)|всего доброго/iu
+]
+
+function isCallChatter(query: string): boolean {
+  if (looksLikeHistoryQuestion(query) || /[0-9]/.test(query)) return false
+  if (CALL_SIGNALS.filter((signal) => signal.test(query)).length < 2) return false
+  return interviewQuestions(query, true).length === 0
+}
+
+export async function retrieveHits(
+  query: string,
+  rank: (query: string, limit: number) => Promise<RetrievedChunk[]>,
+  opts?: RetrievalOptions
+): Promise<RetrievedChunk[]> {
+  if (isCallChatter(query)) return []
+  const k = opts?.topK ?? 6
+  // Persona thresholds were saved on the previous model's distance scale (the
+  // settings UI writes 1.2), so a per-call value may only tighten the default.
+  const threshold = Math.min(
+    opts?.distanceThreshold ?? DEFAULT_DISTANCE_THRESHOLD,
+    DEFAULT_DISTANCE_THRESHOLD
+  )
+  // Over-fetch: the window and duplicate filters can discard several hits.
+  return selectHits(await rank(query, k * 3), k, threshold, opts)
+}
+
 /**
  * Retrieve relevant fragments across ALL sources (transcript history, reference
  * documents, structured recaps) for a user query. Returns a prompt-ready block
@@ -155,15 +188,7 @@ export function selectHits(
  * explicit "no match" block so the model doesn't guess.
  */
 export async function retrieve(query: string, opts?: RetrievalOptions): Promise<RetrievalResult> {
-  const k = opts?.topK ?? 6
-  // Persona thresholds were saved on the previous model's distance scale (the
-  // settings UI writes 1.2), so a per-call value may only tighten the default.
-  const threshold = Math.min(
-    opts?.distanceThreshold ?? DEFAULT_DISTANCE_THRESHOLD,
-    DEFAULT_DISTANCE_THRESHOLD
-  )
-  // Over-fetch: the window and duplicate filters can discard several hits.
-  const hits = selectHits(await search(query, k * 3), k, threshold, opts)
+  const hits = await retrieveHits(query, search, opts)
   if (hits.length === 0) {
     return { prompt: looksLikeHistoryQuestion(query) ? NO_MATCH_BLOCK : '', sources: [] }
   }

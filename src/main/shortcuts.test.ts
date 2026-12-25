@@ -24,6 +24,9 @@ const hotkeys = {
   showDashboard: 'Control+Shift+D',
   scrollAnswerUp: 'Alt+Shift+PageUp',
   scrollAnswerDown: 'Alt+Shift+PageDown',
+  previousAnswer: 'Control+Alt+PageUp',
+  nextAnswer: 'Control+Alt+PageDown',
+  toggleSidePanel: 'Control+Alt+Home',
   expandCode: 'Alt+Shift+Return'
 }
 vi.mock('./settings.js', () => ({
@@ -55,10 +58,20 @@ const handlers = {
   onShowDashboard: noop,
   onScrollAnswerUp: noop,
   onScrollAnswerDown: noop,
+  onPreviousAnswer: noop,
+  onNextAnswer: noop,
+  onToggleSidePanel: noop,
   onExpandCode: noop
 }
 
-const OVERLAY_ONLY = [hotkeys.scrollAnswerUp, hotkeys.scrollAnswerDown, hotkeys.expandCode]
+const OVERLAY_ONLY = [
+  hotkeys.scrollAnswerUp,
+  hotkeys.scrollAnswerDown,
+  hotkeys.previousAnswer,
+  hotkeys.nextAnswer,
+  hotkeys.toggleSidePanel,
+  hotkeys.expandCode
+]
 const registeredAccelerators = (): string[] => registerMock.mock.calls.map(([acc]) => acc)
 
 describe('registerShortcuts', () => {
@@ -73,17 +86,17 @@ describe('registerShortcuts', () => {
     registerMock.mockReturnValue(true)
     const { failed } = registerShortcuts(handlers)
     expect(failed).toEqual([])
-    // The 10 always-on bindings, plus 3 probes that are released again at once.
-    expect(registerMock).toHaveBeenCalledTimes(13)
+    // The 10 always-on bindings, plus probes that are released again at once.
+    expect(registerMock).toHaveBeenCalledTimes(Object.keys(hotkeys).length)
     expect(unregisterMock.mock.calls.map(([acc]) => acc)).toEqual(OVERLAY_ONLY)
   })
 
   it('keeps the overlay-only hotkeys free while the overlay is hidden', () => {
     registerMock.mockReturnValue(true)
     registerShortcuts(handlers)
-    expect(unregisterMock).toHaveBeenCalledTimes(3)
+    expect(unregisterMock).toHaveBeenCalledTimes(OVERLAY_ONLY.length)
     setOverlayShortcutsActive(true)
-    expect(registeredAccelerators().slice(-3)).toEqual(OVERLAY_ONLY)
+    expect(registeredAccelerators().slice(-OVERLAY_ONLY.length)).toEqual(OVERLAY_ONLY)
     unregisterMock.mockClear()
     setOverlayShortcutsActive(false)
     expect(unregisterMock.mock.calls.map(([acc]) => acc)).toEqual(OVERLAY_ONLY)
@@ -96,8 +109,10 @@ describe('registerShortcuts', () => {
     registerMock.mockClear()
     unregisterMock.mockClear()
     reRegisterShortcuts()
-    expect(registeredAccelerators().filter((a) => OVERLAY_ONLY.includes(a))).toHaveLength(3)
-    expect(unregisterMock).toHaveBeenCalledTimes(13)
+    expect(registeredAccelerators().filter((a) => OVERLAY_ONLY.includes(a))).toHaveLength(
+      OVERLAY_ONLY.length
+    )
+    expect(unregisterMock).toHaveBeenCalledTimes(Object.keys(hotkeys).length)
   })
 
   it('reports a clash on an overlay-only hotkey before the overlay ever shows', () => {
@@ -136,7 +151,7 @@ describe('registerShortcuts', () => {
     setOverlayShortcutsActive(true)
     unregisterMock.mockClear()
     unregisterShortcuts()
-    expect(unregisterMock).toHaveBeenCalledTimes(13)
+    expect(unregisterMock).toHaveBeenCalledTimes(Object.keys(hotkeys).length)
   })
 
   it('binds the scroll and expand hotkeys to their handlers', () => {
@@ -144,11 +159,28 @@ describe('registerShortcuts', () => {
     const onScrollAnswerUp = vi.fn()
     const onScrollAnswerDown = vi.fn()
     const onExpandCode = vi.fn()
-    registerShortcuts({ ...handlers, onScrollAnswerUp, onScrollAnswerDown, onExpandCode })
+    const onPreviousAnswer = vi.fn()
+    const onNextAnswer = vi.fn()
+    const onToggleSidePanel = vi.fn()
+    registerShortcuts({
+      ...handlers,
+      onScrollAnswerUp,
+      onScrollAnswerDown,
+      onExpandCode,
+      onPreviousAnswer,
+      onNextAnswer,
+      onToggleSidePanel
+    })
     const callbackFor = (acc: string): (() => void) =>
       registerMock.mock.calls.find(([a]) => a === acc)![1]
     setOverlayShortcutsActive(true)
     callbackFor(hotkeys.scrollAnswerUp)()
+    callbackFor(hotkeys.previousAnswer)()
+    callbackFor(hotkeys.nextAnswer)()
+    callbackFor(hotkeys.toggleSidePanel)()
+    expect(onPreviousAnswer).toHaveBeenCalledOnce()
+    expect(onNextAnswer).toHaveBeenCalledOnce()
+    expect(onToggleSidePanel).toHaveBeenCalledOnce()
     for (let i = 0; i < 2; i++) callbackFor(hotkeys.scrollAnswerDown)()
     for (let i = 0; i < 3; i++) callbackFor(hotkeys.expandCode)()
     expect(onScrollAnswerUp).toHaveBeenCalledTimes(1)
@@ -176,8 +208,8 @@ describe('registerShortcuts', () => {
     registerShortcuts(handlers)
     unregisterMock.mockClear()
     reRegisterShortcuts()
-    // Re-register releases the 10 it bound, then probes the 3 overlay-only ones.
-    expect(unregisterMock).toHaveBeenCalledTimes(13)
+    // Re-register releases the 10 it bound, then probes the overlay-only ones.
+    expect(unregisterMock).toHaveBeenCalledTimes(Object.keys(hotkeys).length)
   })
 
   it('remembers the latest failures for a window that loads later', () => {
@@ -347,7 +379,7 @@ describe('default hotkeys', () => {
 
   it('pair Ctrl+Alt only with keys that AltGr layouts do not type with', () => {
     for (const accelerator of defaults.filter((a) => a.startsWith('Control+Alt+'))) {
-      expect(['R', 'H', 'J']).toContain(accelerator.split('+').at(-1))
+      expect(['R', 'H', 'J', 'Home', 'PageUp', 'PageDown']).toContain(accelerator.split('+').at(-1))
     }
   })
 })

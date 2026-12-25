@@ -29,7 +29,8 @@ interface KeyField {
 // Map LLM provider → which key/host field to surface in the wizard. Field
 // labels and hints come from i18n (`onboarding.keys.llm.<provider>`); the
 // placeholder stays here because it's a literal token shape, not localized.
-const LLM_FIELD: Record<LlmProvider, KeyField> = {
+const LLM_FIELD: Record<LlmProvider, KeyField | null> = {
+  codex: null,
   'vercel-gateway': { i18n: 'vercel-gateway', settingsKey: 'vercelApiKey', placeholder: 'vck_...' },
   anthropic: { i18n: 'anthropic', settingsKey: 'anthropicApiKey', placeholder: 'sk-ant-...' },
   openai: { i18n: 'openai', settingsKey: 'openaiApiKey', placeholder: 'sk-...' },
@@ -95,7 +96,7 @@ export function ApiKeysStep({
   // STT credentials for the engines the user *isn't* on yet — so toggling
   // engines doesn't blow away pre-existing values they've configured before.
   const SEEDED_KEYS: Array<keyof AppSettings> = [
-    llmField.settingsKey,
+    ...(llmField ? [llmField.settingsKey] : []),
     'deepgramApiKey',
     'elevenlabsApiKey',
     'googleProjectId',
@@ -111,23 +112,24 @@ export function ApiKeysStep({
   })
   const [saving, setSaving] = useState(false)
   const hostInvalid =
-    llmField.settingsKey === 'ollamaHost' && !isValidOllamaHost(drafts.ollamaHost ?? '')
+    llmField?.settingsKey === 'ollamaHost' && !isValidOllamaHost(drafts.ollamaHost ?? '')
 
   // Once the user stops typing, save the key and try it, so a typo shows up
   // here rather than on the first call. The ref stops a re-render after the
   // save from checking the same value again.
   const keyCheck = useProviderCheck(provider)
-  const llmDraft = (drafts[llmField.settingsKey] ?? '').trim()
+  const llmDraft = llmField ? (drafts[llmField.settingsKey] ?? '').trim() : ''
   const checkedDraft = useRef('')
   useEffect(() => {
-    if (!llmDraft || llmDraft === checkedDraft.current || isRedactedSecret(llmDraft)) return
+    if (!llmField || !llmDraft || llmDraft === checkedDraft.current || isRedactedSecret(llmDraft))
+      return
     if (hostInvalid) return
     const timer = setTimeout(() => {
       checkedDraft.current = llmDraft
       void update(llmField.settingsKey, llmDraft as never).then(keyCheck.check)
     }, 800)
     return () => clearTimeout(timer)
-  }, [llmDraft, hostInvalid, update, llmField.settingsKey, keyCheck.check])
+  }, [llmDraft, hostInvalid, update, llmField, keyCheck.check])
 
   // Same for the speech-recognition credentials, once every field is filled.
   const sttCheck = useSttCheck(stt)
@@ -157,14 +159,16 @@ export function ApiKeysStep({
     setSaving(true)
     try {
       // LLM half — write whichever field is active for this provider.
-      const llmValue = drafts[llmField.settingsKey] ?? ''
-      const llmNext =
-        llmField.settingsKey === 'ollamaHost'
-          ? llmValue
-          : llmValue.trim() === ''
-            ? null
-            : llmValue.trim()
-      await update(llmField.settingsKey, llmNext as never)
+      if (llmField) {
+        const llmValue = drafts[llmField.settingsKey] ?? ''
+        const llmNext =
+          llmField.settingsKey === 'ollamaHost'
+            ? llmValue
+            : llmValue.trim() === ''
+              ? null
+              : llmValue.trim()
+        await update(llmField.settingsKey, llmNext as never)
+      }
 
       // STT half — switch the engine first, then write only the fields the
       // chosen engine cares about. Other STT credentials are left untouched.
@@ -190,14 +194,20 @@ export function ApiKeysStep({
         </p>
       </div>
 
-      <KeyRow
-        field={llmField}
-        labelKey={`onboarding.keys.llm.${llmField.i18n}.label`}
-        hintKey={`onboarding.keys.llm.${llmField.i18n}.hint`}
-        value={drafts[llmField.settingsKey] ?? ''}
-        invalid={hostInvalid}
-        onChange={(v) => setDraft(llmField.settingsKey, v)}
-      />
+      {llmField ? (
+        <KeyRow
+          field={llmField}
+          labelKey={`onboarding.keys.llm.${llmField.i18n}.label`}
+          hintKey={`onboarding.keys.llm.${llmField.i18n}.hint`}
+          value={drafts[llmField.settingsKey] ?? ''}
+          invalid={hostInvalid}
+          onChange={(v) => setDraft(llmField.settingsKey, v)}
+        />
+      ) : (
+        <Button onClick={() => void keyCheck.check()} disabled={keyCheck.testing}>
+          {t('settings.providers.test_connection')}
+        </Button>
+      )}
       {provider === 'ollama' ? (
         <OllamaSetup host={settings.ollamaHost} />
       ) : (

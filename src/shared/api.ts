@@ -70,7 +70,7 @@ export interface ZanbanApi {
     /** Resize the overlay window, keeping its left edge; main clamps to the display. */
     setWidth(width: number): Promise<void>
     /** Main follows the cursor with the window until `dragEnd` (or blur / hide). */
-    dragStart(): Promise<void>
+    dragStart(detachAt?: { x: number; y: number }): Promise<void>
     dragEnd(): Promise<void>
     onFocusAsk(cb: () => void): () => void
     onAnswerLast(cb: () => void): () => void
@@ -87,6 +87,9 @@ export interface ZanbanApi {
     onScrollAnswer(cb: (direction: 'up' | 'down') => void): () => void
     /** Main → overlay: the expand-code hotkey. */
     onToggleExpandCode(cb: () => void): () => void
+    onNavigateAnswer(cb: (step: -1 | 1) => void): () => void
+    onToggleSidePanel(cb: () => void): () => void
+    setSidePanel(active: boolean): Promise<void>
     /** Grow the window to the work-area height of its display, or restore the previous size. */
     setExpanded(expanded: boolean): Promise<void>
   }

@@ -27,6 +27,7 @@ export function providerHasKey(id: LlmProvider, settings: AppSettings): boolean 
       return !!settings.googleAiApiKey
     case 'groq':
       return !!settings.groqApiKey
+    case 'codex':
     case 'ollama':
       // Ollama needs no API key — it's "configured" whenever a host is set or
       // the default localhost is used. We always treat it as a candidate; the

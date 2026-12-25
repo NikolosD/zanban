@@ -6,6 +6,7 @@ import { makeOpenAiProvider } from './llm/openai.js'
 import { makeGroqProvider } from './llm/groq.js'
 import { makeGatewayProvider } from './llm/gateway.js'
 import { makeGeminiProvider } from './llm/gemini.js'
+import { makeCodexProvider } from './llm/codex.js'
 import { makeOllamaProvider } from './llm/ollama.js'
 import { makeTavilyProvider } from './webSearch/tavily.js'
 
@@ -38,6 +39,8 @@ function resolveProvider(id: LlmProvider): ILlmProvider | null {
       return s.groqApiKey ? makeGroqProvider(s.groqApiKey) : null
     case 'google-gemini':
       return s.googleAiApiKey ? makeGeminiProvider(s.googleAiApiKey) : null
+    case 'codex':
+      return makeCodexProvider()
     case 'ollama':
       return makeOllamaProvider(s.ollamaHost || undefined)
     case 'vercel-gateway':

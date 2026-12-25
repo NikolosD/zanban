@@ -48,6 +48,32 @@ describe('useAskRequest', () => {
     expect(ai.stop).toHaveBeenLastCalledWith(useAi.getState().messages[1]!.id)
   })
 
+  it('waits for pinned code and drops a waiting follow-up when history is reset', async () => {
+    const ai = stubZanban()
+    const { result } = renderHook(() => useAskRequest())
+    await act(() => result.current.run({ prompt: 'write code' }))
+    const id = useAi.getState().messages[0]!.id
+    let waiting!: Promise<void>
+    act(() => {
+      waiting = result.current.run({ prompt: 'explain', preserveId: id })
+    })
+    expect(ai.ask).toHaveBeenCalledTimes(1)
+    expect(ai.stop).not.toHaveBeenCalled()
+    await act(async () => {
+      useAi.getState().finishRequest(id)
+      await waiting
+    })
+    expect(ai.ask).toHaveBeenCalledTimes(2)
+    expect(ai.stop).not.toHaveBeenCalled()
+    const second = useAi.getState().messages[1]!.id
+    await act(async () => {
+      const more = result.current.run({ prompt: 'more', preserveId: second })
+      useAi.getState().reset()
+      await more
+    })
+    expect(ai.ask).toHaveBeenCalledTimes(2)
+  })
+
   it('writes a continuation onto the end of the cut answer', async () => {
     const ai = stubZanban()
     const { result } = renderHook(() => useAskRequest())

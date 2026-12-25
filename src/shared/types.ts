@@ -114,6 +114,7 @@ export interface AiAskInput {
   modelOverride?: string
   /** Id of an answer cut at the length limit; this ask writes the rest of it. */
   continueFrom?: string
+  targetQuestion?: string
   /**
    * Search neither past sessions, documents nor the web. For a prompt that
    * already carries what the answer needs (a saved transcript), whose text would
@@ -228,6 +229,7 @@ export type LlmProvider =
   | 'openai'
   | 'google-gemini'
   | 'groq'
+  | 'codex'
   | 'ollama'
 
 export interface AiModelSettings {
@@ -423,6 +425,9 @@ export interface AppSettings {
     scrollAnswerDown: string
     /** Expands the code block in view to the display's height, or collapses it again. */
     expandCode: string
+    previousAnswer: string
+    nextAnswer: string
+    toggleSidePanel: string
   }
   audio: {
     micDeviceId: string | null
@@ -527,6 +532,12 @@ export const PROVIDER_MODEL_DEFAULTS: Record<LlmProvider, AiModelSettings> = {
     vision: 'qwen/qwen3.8-27b'
   },
   // One model covers every role, vision included, so a single pull is enough.
+  codex: {
+    fast: 'codex-default',
+    filter: 'codex-default',
+    summary: 'codex-default',
+    vision: 'codex-default'
+  },
   ollama: {
     fast: 'qwen3.5:9b',
     filter: 'qwen3.5:9b',
@@ -571,6 +582,7 @@ export const PROVIDER_FAST_MODELS: Record<LlmProvider, string[]> = {
     'gemini-3.1-flash-lite'
   ],
   groq: ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'],
+  codex: ['codex-default'],
   ollama: ['qwen3.5:9b', 'qwen3.5:4b', 'gemma4:e4b', 'llama3.1:8b', 'qwen2.5:7b', 'mistral:7b']
 }
 
@@ -595,6 +607,7 @@ export const PROVIDER_VISION_MODELS: Record<LlmProvider, string[]> = {
     'gemini-3.1-flash-lite'
   ],
   groq: ['qwen/qwen3.8-27b'],
+  codex: ['codex-default'],
   ollama: ['qwen3.5:9b', 'gemma4:e4b', 'qwen2.5vl:7b', 'llama3.2-vision:11b', 'llava:7b']
 }
 
@@ -716,6 +729,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
     showDashboard: 'Control+Alt+Shift+H',
     scrollAnswerUp: 'Alt+Shift+PageUp',
     scrollAnswerDown: 'Alt+Shift+PageDown',
+    previousAnswer: 'Control+Alt+PageUp',
+    nextAnswer: 'Control+Alt+PageDown',
+    toggleSidePanel: 'Control+Alt+Home',
     expandCode: 'Alt+Shift+Return'
   },
   audio: {
@@ -734,6 +750,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
  * `builtin` flag is informational only.
  */
 export interface Persona {
+  quickCards?: { label: string; text: string }[]
   id: string
   name: string
   systemPrompt: string

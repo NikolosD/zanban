@@ -20,7 +20,7 @@ const api: ZanbanApi = {
     setIgnoreMouse: (ignore) => ipcRenderer.invoke(IPC.overlay.setIgnoreMouse, ignore),
     setContentHeight: (height) => ipcRenderer.invoke(IPC.overlay.setContentHeight, height),
     setWidth: (width) => ipcRenderer.invoke(IPC.overlay.setWidth, width),
-    dragStart: () => ipcRenderer.invoke(IPC.overlay.dragStart),
+    dragStart: (detachAt) => ipcRenderer.invoke(IPC.overlay.dragStart, detachAt),
     dragEnd: () => ipcRenderer.invoke(IPC.overlay.dragEnd),
     onFocusAsk: (cb) => on(IPC.overlay.focusAsk, () => cb()),
     onAnswerLast: (cb) => on(IPC.overlay.answerLast, () => cb()),
@@ -31,6 +31,9 @@ const api: ZanbanApi = {
     onStealthChanged: (cb) => on<boolean>(IPC.overlay.stealthChanged, (v) => cb(v)),
     onVisibilityChanged: (cb) => on<boolean>(IPC.overlay.visibilityChanged, (v) => cb(v)),
     onScrollAnswer: (cb) => on<'up' | 'down'>(IPC.overlay.scrollAnswer, (d) => cb(d)),
+    onNavigateAnswer: (cb) => on<-1 | 1>(IPC.overlay.navigateAnswer, (step) => cb(step)),
+    onToggleSidePanel: (cb) => on(IPC.overlay.toggleSidePanel, () => cb()),
+    setSidePanel: (active) => ipcRenderer.invoke(IPC.overlay.setSidePanel, active),
     onToggleExpandCode: (cb) => on(IPC.overlay.toggleExpandCode, () => cb()),
     setExpanded: (expanded) => ipcRenderer.invoke(IPC.overlay.setExpanded, expanded)
   },

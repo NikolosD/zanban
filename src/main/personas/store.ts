@@ -48,6 +48,7 @@ export function createPersona(input: Omit<Persona, 'id' | 'builtin' | 'createdAt
     id: `custom:${randomUUID()}`,
     name: input.name.trim() || 'Untitled persona',
     systemPrompt: input.systemPrompt,
+    quickCards: input.quickCards,
     defaultModel: input.defaultModel,
     responseLanguage: input.responseLanguage,
     builtin: false,

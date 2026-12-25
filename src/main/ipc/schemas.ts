@@ -35,6 +35,9 @@ const hotkeys = {
   showDashboard: z.string(),
   scrollAnswerUp: z.string(),
   scrollAnswerDown: z.string(),
+  previousAnswer: z.string(),
+  nextAnswer: z.string(),
+  toggleSidePanel: z.string(),
   expandCode: z.string()
 } satisfies Record<keyof AppSettings['hotkeys'], z.ZodTypeAny>
 
@@ -104,6 +107,7 @@ export const aiAskInputSchema = z.object({
   ocrText: z.string().optional(),
   modelOverride: z.string().optional(),
   continueFrom: z.string().min(1).optional(),
+  targetQuestion: z.string().max(6000).optional(),
   skipRetrieval: z.boolean().optional()
 })
 
@@ -120,6 +124,10 @@ export const documentPathSchema = z
   .refine((p) => DOCUMENT_EXTENSIONS.has(extname(p).toLowerCase()), 'unsupported file type')
 
 const personaFields = {
+  quickCards: z
+    .array(z.object({ label: z.string().max(40), text: z.string().max(3000) }))
+    .max(30)
+    .optional(),
   name: z.string(),
   systemPrompt: z.string(),
   defaultModel: z.string().optional(),

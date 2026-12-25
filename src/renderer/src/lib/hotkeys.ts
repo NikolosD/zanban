@@ -15,6 +15,9 @@ const LABELS: Record<HotkeyKey, string> = {
   showDashboard: 'Force-show dashboard',
   scrollAnswerUp: 'Scroll answer up',
   scrollAnswerDown: 'Scroll answer down',
+  previousAnswer: 'Previous answer',
+  nextAnswer: 'Next answer',
+  toggleSidePanel: 'Toggle side panel',
   expandCode: 'Expand / collapse code'
 }
 
@@ -32,6 +35,9 @@ const HINTS: Record<HotkeyKey, string> = {
     'Brings back the dashboard window when stealth + hide-widget mode would otherwise leave it unreachable.',
   scrollAnswerUp: 'Scroll the overlay answer up a page without leaving your editor.',
   scrollAnswerDown: 'Scroll the overlay answer down a page without leaving your editor.',
+  previousAnswer: 'Read the previous answer without leaving the editor.',
+  nextAnswer: 'Read the next answer without leaving the editor.',
+  toggleSidePanel: 'Move the assistant to the right edge or restore its floating position.',
   expandCode: 'Grow the code block in view to the full screen height, or return to the answer.'
 }
 

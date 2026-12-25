@@ -12,9 +12,11 @@ import {
   Copy,
   ArrowDownToLine,
   Camera,
+  PanelRight,
   GripVertical
 } from 'lucide-react'
 import i18n from 'i18next'
+import { QuickCards } from './QuickCards'
 import { useTranslation } from 'react-i18next'
 import {
   PROVIDER_MODEL_DEFAULTS,
@@ -31,6 +33,7 @@ import {
   WHAT_TO_ANSWER_PROMPT
 } from '@shared/prompts'
 import { wireTranscriptIpc, useTranscript } from '@renderer/features/transcript/store'
+import { hasCode } from '@renderer/features/ai/answerCode'
 import { wireAiIpc, useAi } from '@renderer/features/ai/store'
 import { useAskRequest, type AskRequestOptions } from '@renderer/features/ai/useAskRequest'
 import { useAutoAnswer } from '@renderer/features/ai/useAutoAnswer'
@@ -66,12 +69,13 @@ import { Kbd } from '@renderer/components/ui/kbd'
 import { acceleratorTokens } from '@renderer/features/settings/KeyRecorder'
 import { cn } from '@renderer/lib/utils'
 import { copyToClipboard } from '@renderer/lib/clipboard'
-import { compactHotkeyTokens } from '@renderer/lib/hotkeys'
+import { ShortcutGuide } from './ShortcutGuide'
 import { stopCaptures, wireCaptureAutostop } from '@renderer/audio/captureController'
 import { toastSessionError } from '@renderer/features/transcript/sessionStart'
 import { ZanbanMark } from '@renderer/components/brand'
 import { OverlayResizeGrip } from './OverlayResizeGrip'
 import { useOverlayDrag } from './overlayDrag'
+import { ReaderBar, useAnswerReader } from './AnswerReader'
 import { ExpandedCodeView } from './ExpandedCode'
 import { scrollPage } from './scrollPage'
 import { useExpandedCode } from './useExpandedCode'
@@ -85,6 +89,13 @@ import { ANSWER_SURFACE, GLASS_PANEL, GLASS_PILL, overlayGlassVars } from './gla
 type LayoutKey = 'overlayAnswerMaxHeight' | 'overlayWidth'
 
 export function OverlayApp() {
+  const [side, setSide] = useState(false)
+  const toggleSide = useCallback(() => setSide((active) => !active), [])
+  useEffect(() => window.zanban.overlay.onToggleSidePanel(toggleSide), [toggleSide])
+  useLayoutEffect(() => {
+    void window.zanban.overlay.setSidePanel(side)
+  }, [side])
+  const answerId = useAi((s) => s.messages.at(-1)?.id)
   const { t } = useTranslation()
   const [stealth, setStealth] = useState(true)
   const [visible, setVisible] = useState(true)
@@ -164,7 +175,6 @@ export function OverlayApp() {
     },
     []
   )
-  const startDrag = useOverlayDrag()
   const answerScrollRef = useRef<HTMLDivElement>(null)
   const expandedScrollRef = useRef<HTMLDivElement>(null)
   const {
@@ -174,9 +184,26 @@ export function OverlayApp() {
     collapse: collapseCode,
     toggle: toggleCode
   } = useExpandedCode(answerScrollRef)
+  const detach = useCallback(() => {
+    setSide(false)
+    void collapseCode()
+  }, [collapseCode])
+  const startDrag = useOverlayDrag(side || expanded ? detach : undefined)
+  const reader = useAnswerReader(!!expanded)
+  const readingId = reader.id
+  const hasVisibleCode = useAi((s) => hasCode(s.messages[reader.position]?.answer ?? ''))
   const expandedId = expanded?.id ?? null
+  const move = reader.move
+  useEffect(() => {
+    if (expandedId !== null) return
+    return window.zanban.overlay.onNavigateAnswer(move)
+  }, [move, expandedId])
   const codeBlockOptions = useMemo<CodeBlockOptions>(
-    () => ({ onExpand: (block) => void expand(block), expandedId, onUpdate: update }),
+    () => ({
+      onExpand: (block) => void expand(block),
+      expandedId,
+      onUpdate: update
+    }),
     [expand, expandedId, update]
   )
   const expandedRef = useRef(expanded)
@@ -184,8 +211,8 @@ export function OverlayApp() {
     expandedRef.current = expanded
   })
   useEffect(() => {
-    if (!visible) void collapseCode()
-  }, [visible, collapseCode])
+    if (!visible || !hasHistory) void collapseCode()
+  }, [visible, hasHistory, collapseCode])
 
   const transcriptionError =
     status.mic?.kind === 'error'
@@ -208,6 +235,7 @@ export function OverlayApp() {
   // long answers fall back to internal scrolling rather than running
   // off-screen.
   const measurePanel = useCallback((): void => {
+    if (side) return
     const el = panelRef.current
     if (!el) return
     // 28px = outer p-3 padding above and below the panel (12px each), plus
@@ -215,7 +243,7 @@ export function OverlayApp() {
     // rounds the content size. Without this, fast streams left ~2-3px of
     // the answer's last line clipped under the window edge.
     void window.zanban.overlay.setContentHeight(Math.ceil(el.getBoundingClientRect().height + 28))
-  }, [])
+  }, [side])
 
   useLayoutEffect(() => {
     const el = panelRef.current
@@ -317,12 +345,12 @@ export function OverlayApp() {
 
     const offAnswerLast = window.zanban.overlay.onAnswerLast(handleAnswer)
 
-    const offScroll = window.zanban.overlay.onScrollAnswer((direction) =>
-      scrollPage(
-        expandedRef.current ? expandedScrollRef.current : answerScrollRef.current,
-        direction
-      )
-    )
+    const offScroll = window.zanban.overlay.onScrollAnswer((direction) => {
+      const preview = panelRef.current?.querySelector<HTMLElement>('[data-answer-preview]')
+      const code =
+        preview && preview.scrollHeight > preview.clientHeight ? preview : expandedScrollRef.current
+      scrollPage(expandedRef.current ? code : answerScrollRef.current, direction)
+    })
     const offExpandCode = window.zanban.overlay.onToggleExpandCode(toggleCode)
 
     const offSnapshot = window.zanban.overlay.onSnapshotAsk((snap) => {
@@ -402,7 +430,11 @@ export function OverlayApp() {
   // useAskRequest hook now, so the overlay and the dashboard AskPanel behave
   // identically (the dashboard used to skip the transcript settle).
   async function runPrompt(opts: AskRequestOptions): Promise<void> {
-    await runAsk({ ...opts, modelOverride })
+    await runAsk({
+      ...opts,
+      modelOverride,
+      preserveId: reader.pinned || expanded || hasVisibleCode ? readingId : undefined
+    })
   }
 
   useEffect(() => {
@@ -471,13 +503,18 @@ export function OverlayApp() {
           <div
             ref={panelRef}
             data-interactive
-            onMouseDown={expanded ? undefined : startDrag}
+            data-side-panel={side || undefined}
+            onMouseDown={startDrag}
             className={cn(
               'pointer-events-auto flex w-full flex-col gap-1.5',
-              expanded ? 'h-full cursor-auto' : 'cursor-move'
+              expanded || side ? 'h-full cursor-auto' : 'cursor-move',
+              side && !hasHistory && 'pointer-events-none [&>*]:pointer-events-auto'
             )}
           >
             <StatusBar
+              side={side}
+              onSide={toggleSide}
+              sideKey={settings?.hotkeys.toggleSidePanel}
               startedAt={startedAt}
               busy={stoppingSession}
               sessionPending={sessionPending}
@@ -500,68 +537,95 @@ export function OverlayApp() {
                 'relative flex flex-col rounded-2xl border border-white/10',
                 GLASS_PANEL,
                 'text-foreground shadow-2xl overflow-hidden',
-                expanded && 'min-h-0 flex-1'
+                (expanded || (side && hasHistory)) && 'min-h-0 flex-1'
               )}
             >
               {expanded && (
                 <ExpandedCodeView
                   block={expanded}
+                  newer={reader.newer}
+                  waiting={skippedQuestion}
                   scrollRef={expandedScrollRef}
                   onCollapse={() => void collapseCode()}
                 />
               )}
-              <div className={cn('flex flex-col divide-y divide-white/10', expanded && 'hidden')}>
-                {hasContent && (
-                  <div className={cn('flex flex-col gap-2 px-3 py-2.5', ANSWER_SURFACE)}>
-                    {apiKeysMissing && (
-                      <div className="space-y-2">
-                        {apiKeysMissing && (
-                          <Alert variant="default" className="border-warn/30 bg-warn/10 text-warn">
-                            <AlertTriangle className="size-4 text-warn" />
-                            <AlertTitle>{t('overlay.api_keys_missing_title')}</AlertTitle>
-                            <AlertDescription>
-                              {t('overlay.api_keys_missing_body', {
-                                providers: missingProviders.join(', ')
-                              })}{' '}
-                              <span className="flex items-center gap-1.5">
-                                <button
-                                  className="underline underline-offset-2"
-                                  onClick={() => void openDashboardKeepSession()}
-                                >
-                                  {t('overlay.open_dashboard')}
-                                </button>
-                                <span aria-hidden>·</span>
-                                <button
-                                  className="underline underline-offset-2"
-                                  onClick={() => void refreshSettings()}
-                                >
-                                  {t('overlay.recheck')}
-                                </button>
-                              </span>
-                            </AlertDescription>
-                          </Alert>
-                        )}
-                      </div>
-                    )}
-
-                    {skippedQuestion && (
-                      <SkippedQuestion
-                        question={skippedQuestion}
-                        onAnswer={answerDetectedQuestion}
-                      />
-                    )}
-
-                    {hasHistory && (
-                      <AnswerHistory
-                        maxHeight={userMaxHeight}
-                        scrollRef={answerScrollRef}
-                        onContinue={continueAnswer}
-                        onContentChange={measurePanel}
-                      />
-                    )}
-                  </div>
+              <div
+                className={cn(
+                  'flex flex-col divide-y divide-white/10',
+                  side && hasHistory && 'min-h-0 flex-1 [&>*:not(:first-child)]:shrink-0',
+                  expanded && 'hidden'
                 )}
+              >
+                <QuickCards
+                  key={settings?.activePersonaId ?? ''}
+                  personaId={settings?.activePersonaId}
+                  busy={busy}
+                  answerId={answerId}
+                  onAsk={(prompt, label) => void runPrompt({ prompt, label })}
+                >
+                  {hasContent && (
+                    <div
+                      className={cn(
+                        'flex flex-col gap-2 px-3 py-2.5',
+                        side && hasHistory && 'min-h-0 flex-1',
+                        ANSWER_SURFACE
+                      )}
+                    >
+                      {apiKeysMissing && (
+                        <div className="space-y-2">
+                          {apiKeysMissing && (
+                            <Alert
+                              variant="default"
+                              className="border-warn/30 bg-warn/10 text-warn"
+                            >
+                              <AlertTriangle className="size-4 text-warn" />
+                              <AlertTitle>{t('overlay.api_keys_missing_title')}</AlertTitle>
+                              <AlertDescription>
+                                {t('overlay.api_keys_missing_body', {
+                                  providers: missingProviders.join(', ')
+                                })}{' '}
+                                <span className="flex items-center gap-1.5">
+                                  <button
+                                    className="underline underline-offset-2"
+                                    onClick={() => void openDashboardKeepSession()}
+                                  >
+                                    {t('overlay.open_dashboard')}
+                                  </button>
+                                  <span aria-hidden>·</span>
+                                  <button
+                                    className="underline underline-offset-2"
+                                    onClick={() => void refreshSettings()}
+                                  >
+                                    {t('overlay.recheck')}
+                                  </button>
+                                </span>
+                              </AlertDescription>
+                            </Alert>
+                          )}
+                        </div>
+                      )}
 
+                      {hasHistory && (
+                        <>
+                          <ReaderBar reader={reader} />
+                          <AnswerHistory
+                            selectedId={readingId}
+                            maxHeight={side ? undefined : userMaxHeight}
+                            scrollRef={answerScrollRef}
+                            onContinue={continueAnswer}
+                            onContentChange={measurePanel}
+                          />
+                        </>
+                      )}
+                      {skippedQuestion && (
+                        <SkippedQuestion
+                          question={skippedQuestion}
+                          onAnswer={answerDetectedQuestion}
+                        />
+                      )}
+                    </div>
+                  )}
+                </QuickCards>
                 <TranscriptOrNotice error={transcriptionError} />
 
                 {running && (
@@ -625,14 +689,23 @@ export function OverlayApp() {
                   askHotkey={settings?.hotkeys?.askAi ?? null}
                 />
               </div>
-              <OverlayResizeGrip
-                answerHeight={userMaxHeight}
-                hardCap={hardCap}
-                onWidthChange={resizeOverlayWidth}
-                onHeightChange={setUserMaxHeight}
-                onWidthCommit={commitOverlayWidth}
-                onHeightCommit={commitAnswerMaxHeight}
-              />
+              {settings && (
+                <ShortcutGuide
+                  hotkeys={settings.hotkeys}
+                  hasCode={hasVisibleCode}
+                  expanded={!!expanded}
+                />
+              )}
+              {!side && (
+                <OverlayResizeGrip
+                  answerHeight={userMaxHeight}
+                  hardCap={hardCap}
+                  onWidthChange={resizeOverlayWidth}
+                  onHeightChange={setUserMaxHeight}
+                  onWidthCommit={commitOverlayWidth}
+                  onHeightCommit={commitAnswerMaxHeight}
+                />
+              )}
             </div>
           </div>
           <Toaster theme="dark" />
@@ -643,6 +716,9 @@ export function OverlayApp() {
 }
 
 function StatusBar({
+  side,
+  onSide,
+  sideKey,
   startedAt,
   busy,
   sessionPending,
@@ -655,6 +731,9 @@ function StatusBar({
   onCollapse,
   onOpenDashboard
 }: {
+  side: boolean
+  onSide: () => void
+  sideKey?: string
   /** Session start time; null while idle. */
   startedAt: number | null
   busy: boolean
@@ -682,14 +761,14 @@ function StatusBar({
   return (
     <div
       className={cn(
-        'mx-auto flex items-center gap-2 rounded-full border border-white/10 px-2 py-1 shadow-xl',
+        'mx-auto flex cursor-grab items-center gap-2 rounded-full active:cursor-grabbing border border-white/10 px-2 py-1 shadow-xl',
         GLASS_PILL
       )}
     >
       <Tooltip>
         <TooltipTrigger asChild>
-          <span className="flex h-7 w-4 shrink-0 items-center justify-center text-muted-foreground/70">
-            <GripVertical className="size-3.5" aria-hidden />
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-foreground/75 hover:bg-white/10">
+            <GripVertical className="size-4" aria-hidden />
           </span>
         </TooltipTrigger>
         <TooltipContent>{t('overlay.drag_to_move')}</TooltipContent>
@@ -749,6 +828,27 @@ function StatusBar({
           </Tooltip>
         )}
 
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              data-interactive
+              aria-pressed={side}
+              onClick={onSide}
+              className={cn(
+                'inline-flex h-6 shrink-0 items-center gap-1 rounded-full px-2 text-[12px] hover:bg-white/10',
+                side ? 'bg-emerald-400/15 text-emerald-200' : 'bg-white/[0.06] text-foreground/90'
+              )}
+            >
+              <PanelRight className="size-3.5" aria-hidden />
+              {t('overlay.side.label')}
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>
+            {t(side ? 'overlay.side.restore' : 'overlay.side.dock')}{' '}
+            {sideKey && acceleratorTokens(sideKey).join('+')}
+          </TooltipContent>
+        </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -943,11 +1043,28 @@ function ActionChipsRow({
       </DropdownMenu>
 
       <span className="flex-1" />
-
+      <button
+        type="button"
+        data-interactive
+        aria-pressed={autoAnswer}
+        title={t('settings.ai.auto_answer_hint')}
+        onClick={onToggleAutoAnswer}
+        className={cn(
+          'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-small',
+          autoAnswer
+            ? 'border-emerald-400/40 bg-emerald-400/10 text-emerald-200'
+            : 'border-white/15 text-foreground/80 hover:bg-white/10'
+        )}
+      >
+        <span
+          className={cn('size-1.5 rounded-full', autoAnswer ? 'bg-emerald-300' : 'bg-white/30')}
+        />
+        {t('overlay.chips.auto_short')}
+      </button>
       <ActionChip
         label={t('overlay.chips.answer')}
         emphasis
-        hotkey={answerHotkey ? compactHotkeyTokens(acceleratorTokens(answerHotkey)) : undefined}
+        hotkey={answerHotkey ? acceleratorTokens(answerHotkey) : undefined}
         disabled={busy}
         onClick={onAnswer}
       />
@@ -984,7 +1101,7 @@ function ActionChip({
     >
       {label}
       {hotkey && hotkey.length > 0 && (
-        <HotkeyKbd tokens={hotkey} className="ml-2 gap-0 bg-background/15" />
+        <HotkeyKbd tokens={hotkey} className="ml-1.5 gap-0.5 bg-background/15" />
       )}
     </button>
   )
@@ -1290,44 +1407,60 @@ interface AskMessage {
   question?: string
 }
 
-/**
- * Newest answer first and in full; earlier ones fold to a one-line header.
- * The only overlay component subscribed to the streamed text.
- */
+/** Only navigation changes the visible answer. Background requests leave its scroll alone. */
 function AnswerHistory({
+  selectedId,
   maxHeight,
   scrollRef,
   onContinue,
   onContentChange
 }: {
-  maxHeight: number
+  selectedId?: string
+  maxHeight?: number
   scrollRef: React.RefObject<HTMLDivElement | null>
   onContinue: (id: string) => void
   onContentChange: () => void
 }) {
   const messages = useAi((s) => s.messages)
-  const latest = messages.at(-1)
-
-  // The newest answer is at the top, so a fresh ask scrolls back up to it. A
-  // continued answer keeps its place: the reader is at its end.
-  useEffect(() => {
-    scrollRef.current?.scrollTo({ top: 0 })
-  }, [messages.length, scrollRef])
+  const index = messages.findIndex((m) => m.id === selectedId)
+  const latest = messages[index] ?? messages.at(-1)
+  const positions = useRef(new Map<string, number>())
+  useLayoutEffect(() => {
+    const el = scrollRef.current
+    const id = latest?.id
+    if (!el || !id) return
+    const offsets = positions.current
+    el.scrollTop = offsets.get(id) ?? 0
+    // Chromium clamps scrollTop while replacing a long answer with a short one.
+    // Remember the position before the DOM change, not during effect cleanup.
+    const remember = () => offsets.set(id, el.scrollTop)
+    el.addEventListener('scroll', remember)
+    return () => el.removeEventListener('scroll', remember)
+  }, [latest?.id, scrollRef])
 
   useEffect(() => {
     const id = requestAnimationFrame(onContentChange)
     return () => cancelAnimationFrame(id)
-  }, [messages.length, latest?.answer.length, onContentChange])
+  }, [messages.length, latest?.id, latest?.answer.length, onContentChange])
 
   if (!latest) return null
-  const earlier = messages.slice(0, -1).reverse()
+  const earlier = messages.slice(0, index < 0 ? -1 : index).reverse()
+  const reading =
+    latest.status === 'streaming' && !latest.answer && earlier[0]?.answer
+      ? earlier.shift()
+      : undefined
   return (
     <AnswerScroller
       ref={scrollRef}
       maxHeight={maxHeight}
-      contentKey={`${messages.length}:${latest.answer.length}`}
+      contentKey={`${latest.id}:${latest.answer.length}`}
     >
       <AnswerPane message={latest} onContinue={onContinue} />
+      {reading && (
+        <div className="mt-2 border-t border-white/10 pt-2">
+          <AnswerBody message={reading} lead />
+        </div>
+      )}
       {earlier.length > 0 && (
         <div className="mt-3 flex flex-col gap-0.5 border-t border-white/[0.06] pt-2">
           {earlier.map((m) => (

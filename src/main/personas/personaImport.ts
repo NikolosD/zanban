@@ -33,6 +33,7 @@ export function parseImportedPersonas(
       id,
       name: p.name,
       systemPrompt: p.systemPrompt,
+      quickCards: p.quickCards,
       defaultModel: p.defaultModel,
       responseLanguage: p.responseLanguage,
       // Preserve RAG tuning on reimport — dropping it silently reset useRag /

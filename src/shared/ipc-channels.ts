@@ -42,6 +42,9 @@ export const IPC = {
     scrollAnswer: 'overlay:scroll-answer',
     /** Main → overlay: expand the code block in view, or collapse the expanded one. */
     toggleExpandCode: 'overlay:toggle-expand-code',
+    navigateAnswer: 'overlay:navigate-answer',
+    toggleSidePanel: 'overlay:toggle-side-panel',
+    setSidePanel: 'overlay:set-side-panel',
     /** Renderer → main: grow the window to the display's work-area height, or restore it. */
     setExpanded: 'overlay:set-expanded'
   },

@@ -21,11 +21,17 @@ interface Bridge {
   setExpanded: ReturnType<typeof vi.fn>
   scrollAnswer(direction: 'up' | 'down'): void
   toggleExpandCode(): void
+  toggleSidePanel(): void
+  navigate(step: -1 | 1): void
+  setSidePanel: ReturnType<typeof vi.fn>
   visibilityChanged(visible: boolean): void
 }
 
 function stubBridge(): Bridge {
   let scrollListener: (direction: 'up' | 'down') => void = () => {}
+  let navigate: (step: -1 | 1) => void = () => {}
+  let side: () => void = () => {}
+  const setSidePanel = vi.fn(async () => {})
   let toggleListener: () => void = () => {}
   let visibilityListener: (visible: boolean) => void = () => {}
   const setExpanded = vi.fn(async () => {})
@@ -33,6 +39,15 @@ function stubBridge(): Bridge {
     'settings.get': async () => DEFAULT_SETTINGS,
     'overlay.getStealth': async () => true,
     'overlay.setExpanded': setExpanded,
+    'overlay.setSidePanel': setSidePanel,
+    'overlay.onToggleSidePanel': (cb: typeof side) => {
+      side = cb
+      return () => {}
+    },
+    'overlay.onNavigateAnswer': (cb: typeof navigate) => {
+      navigate = cb
+      return () => {}
+    },
     'overlay.onScrollAnswer': (cb: typeof scrollListener) => {
       scrollListener = cb
       return () => {}
@@ -59,6 +74,9 @@ function stubBridge(): Bridge {
   return {
     setExpanded,
     scrollAnswer: (direction) => act(() => scrollListener(direction)),
+    setSidePanel,
+    toggleSidePanel: () => act(() => side()),
+    navigate: (step) => act(() => navigate(step)),
     toggleExpandCode: () => act(() => toggleListener()),
     visibilityChanged: (visible) => act(() => visibilityListener(visible))
   }
@@ -161,6 +179,47 @@ describe('overlay code blocks', () => {
 })
 
 describe('expanded code', () => {
+  it('docks, navigates answers and reads a follow-up while another field keeps focus', async () => {
+    const bridge = stubBridge()
+    await mountWithCode()
+    const editor = document.createElement('textarea')
+    document.body.appendChild(editor)
+    try {
+      editor.focus()
+      bridge.toggleSidePanel()
+      expect(bridge.setSidePanel).toHaveBeenLastCalledWith(true)
+      act(() => {
+        const ai = useAi.getState()
+        ai.newRequest('follow up', 'r2')
+        ai.appendChunk('r2', 'Use context')
+        ai.finishRequest('r2')
+      })
+      expect(screen.queryByText('Pinned')).toBeNull()
+      expect(answerScroller().textContent).toContain('Use context')
+      bridge.navigate(-1)
+      expect(answerScroller().textContent).toContain('longLine')
+      expect(screen.queryByText('Pinned')).toBeNull()
+      bridge.toggleExpandCode()
+      await screen.findByText('collapse')
+      expect(screen.queryByText('Pinned')).toBeNull()
+      bridge.navigate(1)
+      const preview = document.querySelector<HTMLElement>('[data-answer-preview]')!
+      expect(preview.textContent).toContain('Use context')
+      overflow(preview, { scrollHeight: 400, clientHeight: 150 })
+      preview.scrollBy = vi.fn()
+      bridge.scrollAnswer('down')
+      expect(preview.scrollBy).toHaveBeenCalledWith(expect.objectContaining({ top: 120 }))
+      bridge.navigate(-1)
+      expect(document.querySelector('[data-answer-preview]')).toBeNull()
+      expect(expandedScroller()).toBeTruthy()
+      bridge.toggleSidePanel()
+      expect(bridge.setSidePanel).toHaveBeenLastCalledWith(false)
+      expect(document.activeElement).toBe(editor)
+    } finally {
+      editor.remove()
+    }
+  })
+
   it('grows the window and shows only that block, larger and numbered', async () => {
     const bridge = stubBridge()
     await mountWithCode()
@@ -173,6 +232,38 @@ describe('expanded code', () => {
     expect(big.querySelectorAll('.zb-line')).toHaveLength(3)
     expect(big.querySelector('code')!.textContent).toBe(CODE)
     expect(big.querySelector('[data-code-expand]')).toBeNull()
+  })
+
+  it('lets the reader check two follow-ups without replacing the code or the first preview', async () => {
+    stubBridge()
+    await mountWithCode()
+    expect(screen.getByText('Pin')).toBeTruthy()
+    fireEvent.click(screen.getByText('expand'))
+    await screen.findByText('collapse')
+    const big = expandedScroller()!
+    big.scrollTop = 80
+    function reply(id: string, answer: string) {
+      act(() => {
+        const a = useAi.getState()
+        a.newRequest('ask ' + id, id)
+        a.appendChunk(id, answer)
+        a.finishRequest(id)
+      })
+    }
+    reply('r2', 'One')
+    fireEvent.click(screen.getByText('Answers +1'))
+    reply('r3', 'Two')
+    expect(screen.getByText('One')).toBeTruthy()
+    expect(screen.queryByText('Two')).toBeNull()
+    fireEvent.click(screen.getAllByLabelText('Next')[0]!)
+    expect(screen.getByText('Two')).toBeTruthy()
+    expect(expandedScroller()).toBe(big)
+    expect(big.scrollTop).toBe(80)
+    fireEvent.click(screen.getByText('collapse'))
+    await waitFor(() => expect(expandedScroller()).toBeNull())
+    expect(screen.getByText('Next +2')).toBeTruthy()
+    expect(screen.queryByText('Pinned')).toBeNull()
+    expect(answerScroller().textContent).toContain('longLine')
   })
 
   it('keeps following a block expanded mid-stream and highlights it when the answer ends', async () => {

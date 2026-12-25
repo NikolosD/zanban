@@ -285,6 +285,52 @@ describe('OverlayApp auto-answer', () => {
     expect(bridge.ask).toHaveBeenCalledTimes(2)
   })
 
+  it('holds a manually pinned answer while the next streams and remembers the reading position', async () => {
+    stubBridge(true)
+    await mountOverlay()
+    startSession()
+    hear(QUESTION)
+    await wait(AUTO_ANSWER_SILENCE_MS)
+    const a = useAi.getState()
+    const first = a.messages[0]!.id
+    act(() => {
+      a.appendChunk(first, 'First response')
+      a.finishRequest(first, 'stop')
+    })
+    const scroll = document.querySelector<HTMLElement>('[data-more-below]')!
+    fireEvent.click(screen.getByText('Pin'))
+    scroll.scrollTop = 90
+    fireEvent.scroll(scroll)
+    hear(NEXT_QUESTION)
+    await wait(AUTO_ANSWER_SILENCE_MS)
+    const second = useAi.getState().messages[1]!.id
+    act(() => a.appendChunk(second, 'Follow up'))
+    expect(screen.getByText('Q: ' + QUESTION)).toBeTruthy()
+    expect(screen.queryByText('Follow up')).toBeNull()
+    expect(scroll.scrollTop).toBe(90)
+    fireEvent.click(screen.getByText('Next +1'))
+    expect(screen.getByText('Q: ' + NEXT_QUESTION)).toBeTruthy()
+    expect(scroll.scrollTop).toBe(0)
+    fireEvent.click(screen.getByLabelText('Previous answer'))
+    expect(scroll.scrollTop).toBe(90)
+    fireEvent.click(screen.getByText('Pinned'))
+    expect(screen.getByText('Q: ' + NEXT_QUESTION)).toBeTruthy()
+    act(() => {
+      a.finishRequest(second)
+      a.newRequest(
+        'third',
+        'r3',
+        { prompt: ANSWER_LAST_PROMPT, image: null, ocr: null },
+        'Third question'
+      )
+    })
+    expect(screen.getByText('Q: Third question')).toBeTruthy()
+    fireEvent.click(screen.getByText('Pin'))
+    act(() => a.reset())
+    act(() => a.newRequest('Fresh session', 'r4'))
+    expect(screen.getByText('Pin')).toBeTruthy()
+  })
+
   it('folds an answered question into one line above the next', async () => {
     stubBridge(true)
     await mountOverlay()
@@ -301,6 +347,28 @@ describe('OverlayApp auto-answer', () => {
 })
 
 describe('OverlayApp Answer', () => {
+  it('keeps an in-flight answer on a double press and targets the next question', async () => {
+    const b = stubBridge(false)
+    await mountOverlay()
+    startSession()
+    hear('Почему Go?')
+    act(() => answerLastListener())
+    await wait(700)
+    act(() => answerLastListener())
+    await wait(700)
+    expect(b.ask).toHaveBeenCalledTimes(1)
+    expect(b.ask.mock.lastCall![0].targetQuestion).toBe('Почему Go?')
+    act(() => {
+      const a = useAi.getState()
+      const id = a.messages[0]!.id
+      a.appendChunk(id, 'One')
+      a.finishRequest(id)
+    })
+    hear('А почему?')
+    act(() => answerLastListener())
+    await wait(700)
+    expect(b.ask.mock.lastCall![0].targetQuestion).toBe('А почему?')
+  })
   it('asks about every unanswered question when nothing is attached', async () => {
     const bridge = stubBridge(false)
     await mountOverlay()
@@ -354,7 +422,50 @@ describe('OverlayApp action chips', () => {
     await act(() => i18n.changeLanguage('en'))
   })
 
-  it('shows the Answer chord as glyphs with the modifiers dimmer than the trigger', async () => {
+  it('groups shortcut hints by the actual modifiers and updates them on rebind', async () => {
+    const bridge = stubBridge(false)
+    await mountOverlay()
+    startSession()
+    const hotkeys = {
+      ...DEFAULT_SETTINGS.hotkeys,
+      ...{
+        scrollAnswerUp: 'Control+Alt+PageUp',
+        scrollAnswerDown: 'Control+Alt+PageDown',
+        previousAnswer: 'Control+Alt+Left',
+        nextAnswer: 'Control+Alt+Right',
+        toggleSidePanel: 'Control+Alt+Home',
+        expandCode: 'Control+Alt+End',
+        answerLast: 'Control+Alt+Return'
+      }
+    }
+    bridge.settingsChanged({ ...DEFAULT_SETTINGS, hotkeys })
+    const guide = screen.getByRole('button', { name: 'Keyboard shortcuts' })
+    expect(guide.textContent?.match(/Ctrl\+Alt/g)).toHaveLength(1)
+    expect(guide.textContent).toContain('PgUp / PgDn')
+    expect(guide.textContent).toContain('← / →')
+    expect(guide.textContent).toContain('Enter')
+    fireEvent.click(guide)
+    expect(screen.getByText('Ctrl+Alt+R')).toBeTruthy()
+    expect(screen.getByText('Ctrl+Shift+2')).toBeTruthy()
+    fireEvent.click(guide)
+    expect(screen.queryByText('Ctrl+Shift+2')).toBeNull()
+    bridge.settingsChanged({
+      ...DEFAULT_SETTINGS,
+      hotkeys: { ...hotkeys, expandCode: 'Shift+F8', answerLast: '' }
+    })
+    expect(guide.textContent).not.toContain('Shift+F8')
+    act(() => {
+      const a = useAi.getState()
+      a.newRequest('Go', 'code')
+      a.appendChunk('code', '```go\nfunc main() {}\n```')
+      a.finishRequest('code')
+    })
+    expect(guide.textContent).toContain('Shift+F8')
+    expect(guide.textContent).not.toContain('Enter')
+    expect(guide.textContent).toContain('Ctrl+Alt+PgUp')
+  })
+
+  it('shows the Answer chord using keyboard labels with the modifiers dimmer than the trigger', async () => {
     stubBridge(false)
     await mountOverlay()
     startSession()
@@ -362,7 +473,7 @@ describe('OverlayApp action chips', () => {
 
     const kbd = screen.getByRole('button', { name: /^Answer/ }).querySelector('kbd')!
     const keys = [...kbd.querySelectorAll('span')]
-    expect(keys.map((k) => k.textContent)).toEqual(['⌃', '⇧', '↵'])
+    expect(keys.map((k) => k.textContent)).toEqual(['Ctrl', 'Shift', '↵'])
     expect(keys[0]!.className).toContain('opacity-60')
     expect(keys[1]!.className).toContain('opacity-60')
     expect(keys[2]!.className).not.toContain('opacity-60')
@@ -381,6 +492,24 @@ describe('OverlayApp moving and resizing', () => {
       useAi.getState().finishRequest('r1', 'stop')
     })
   }
+
+  it('undocks on a deliberate drag, keeping the initial pointer offset', async () => {
+    const bridge = stubBridge(false)
+    await mountOverlay()
+    const dock = screen.getByRole('button', { name: 'Side by side' })
+    fireEvent.click(dock)
+    fireEvent.mouseDown(statusPill(), { clientX: 150, clientY: 20 })
+    fireEvent.mouseMove(window, { buttons: 1, clientX: 151, clientY: 20 })
+    fireEvent.mouseUp(window)
+    expect(dock.getAttribute('aria-pressed')).toBe('true')
+    expect(bridge.dragStart).not.toHaveBeenCalled()
+    fireEvent.mouseDown(statusPill(), { clientX: 150, clientY: 20 })
+    fireEvent.mouseMove(window, { buttons: 1, clientX: 132, clientY: 30 })
+    expect(bridge.dragStart).toHaveBeenCalledWith({ x: 150, y: 20 })
+    expect(dock.getAttribute('aria-pressed')).toBe('false')
+    fireEvent.mouseUp(window)
+    expect(bridge.dragEnd).toHaveBeenCalledTimes(1)
+  })
 
   it('starts a move from the status pill background and ends it on mouseup', async () => {
     const bridge = stubBridge(false)

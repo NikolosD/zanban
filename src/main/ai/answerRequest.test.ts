@@ -155,6 +155,21 @@ afterEach(() => {
 })
 
 describe('the text of an answer request', () => {
+  it('uses the detailed format for typed and detected questions and limits batches', async () => {
+    h.settings.detailedAnswers = true
+    const typed = await answer({ prompt: 'Расскажи о себе' })
+    const detected = await answer({
+      prompt: 'Answer last question',
+      targetQuestion: 'Расскажи о себе'
+    })
+    expect(typed.system).toContain('120-155 words')
+    expect(typed.system).not.toContain('around 60 words')
+    expect(detected.system).toBe(typed.system)
+    expect(detected.prompt).toContain('For a single question follow the answer format')
+    expect(detected.prompt).toContain('When several questions arrive together')
+    expect(detected.prompt).not.toContain('one or two short sentences per question')
+  })
+
   it('reaches the provider byte for byte as it always has (chat)', async () => {
     persona()
 
